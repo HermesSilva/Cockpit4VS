@@ -1,8 +1,15 @@
 # Tootega Cockpit for Claude Code
 
-**Claude Code, with a full interface, inside Visual Studio.**
+**Claude Code and Codex inside Visual Studio.**
 
-Everything the agent does already happens in the Claude Code CLI you have installed: the
+Choose the agent per conversation. Codex needs Node.js on PATH and the Codex CLI
+(`npm install -g @openai/codex`). Sign in with `codex login`. Account & Usage shows
+your ChatGPT plan and limits. Hover over a model’s context size to compare the default
+and maximum usable windows when available. The bar tracks the active window, while
+cache reads accumulate across calls. Follow Claude Code background commands in
+the *Cockpit: Background* pane of the Output window.
+
+The selected CLI handles the agent
 loop, the tools, the subagents, the context, the cache, the permissions, MCP, hooks and
 skills. What it does not have is a place to *see* any of it. That is what the Cockpit is —
 a presentation and control layer over the CLI, native to the IDE you already work in.
@@ -114,7 +121,7 @@ the credential vault are rendered as inline SVG QR codes, so they never touch di
    **Extensions ▸ Tootega Cockpit ▸ Open Cockpit**.
 4. Point it at a folder with the folder button on the window's toolbar, and start typing.
 
-Settings live in **Tools ▸ Options ▸ Tootega Cockpit** — engine, session defaults,
+Settings live in **Tools ▸ Options ▸ Tootega Cockpit** — session defaults,
 interface, voice and the advanced switches. They mirror the VS Code extension, so nothing
 about the agent's behaviour changes when you move between editors.
 

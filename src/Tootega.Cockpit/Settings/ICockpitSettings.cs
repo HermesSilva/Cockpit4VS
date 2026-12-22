@@ -10,16 +10,18 @@ namespace Tootega.Cockpit.Settings
     /// </summary>
     internal interface ICockpitSettings
     {
-        // Engine
+        // CLIs
         string ClaudePath { get; }
+        string CodexPath { get; }
         bool TootegaEnabled { get; }
         string TootegaPath { get; }
         string TootegaServer { get; }
-        string Engine { get; }
 
         // Session
         string Model { get; }
         string Effort { get; }
+        string CodexModel { get; }
+        string CodexEffort { get; }
         string PermissionMode { get; }
         bool AllowAgents { get; }
         bool EnableTodoTools { get; }

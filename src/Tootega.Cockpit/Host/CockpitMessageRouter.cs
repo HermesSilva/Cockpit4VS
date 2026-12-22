@@ -142,16 +142,8 @@ namespace Tootega.Cockpit.Host
                     MarkPendingRestart();
                     return;
 
-                case WebviewMessageKinds.SetAllowAgents:
-                    session.SetAllowAgents(message.GetBool("value"));
-                    MarkPendingRestart();
-                    return;
-
                 case WebviewMessageKinds.SetEngine:
-                    session.SetEngine(message.GetString("engine") == EngineIds.Tootega
-                        ? EngineIds.Tootega
-                        : EngineIds.Claude);
-                    MarkPendingRestart();
+                    _host.PickEngine(tabId, message.GetString("engine"));
                     return;
 
                 case WebviewMessageKinds.SetKeepCacheAlive:
@@ -186,19 +178,25 @@ namespace Tootega.Cockpit.Host
                     // The webview already confirmed. Detach first, or the live session rewrites
                     // the transcript and the deleted context comes back.
                     var id = message.GetString("sessionId");
+                    var codex = _host.Library.EngineOf(cwd, id) == EngineIds.Codex;
                     _host.DetachLiveSessions(id);
                     _host.Library.Delete(cwd, id);
                     _host.SendSessions(tabId);
+                    if (codex) await _host.Codex.DeleteAsync(cwd, new[] { id });
                     return;
                 }
 
                 case WebviewMessageKinds.DeleteAllSessions:
+                {
                     // Only this tab's folder: the other tabs' conversations are not the user's
                     // to lose from here.
+                    var codexIds = _host.Library.CodexIds(cwd);
                     _host.DetachLiveSessions(all: true, cwd: cwd);
                     _host.Library.DeleteAll(cwd);
                     _host.SendSessions(tabId);
+                    await _host.Codex.DeleteAsync(cwd, codexIds);
                     return;
+                }
 
                 // --- Tabs ---
 
@@ -234,15 +232,15 @@ namespace Tootega.Cockpit.Host
                 // --- CLI and account ---
 
                 case WebviewMessageKinds.RecheckCli:
-                    await ReportCliAsync();
+                    await _host.ReportCliAsync();
                     return;
 
                 case WebviewMessageKinds.InstallCli:
-                    _host.Editor.OpenExternal("https://code.claude.com/docs/en/quickstart");
+                    if (!_host.InstallCodex()) _host.Editor.OpenExternal("https://code.claude.com/docs/en/quickstart");
                     return;
 
                 case WebviewMessageKinds.UpdateCli:
-                    _host.Editor.RunVisible("claude update", "Claude CLI update");
+                    if (!_host.InstallCodex()) _host.Editor.RunVisible("claude update", "Claude CLI update");
                     return;
 
                 case WebviewMessageKinds.LoginCli:
@@ -254,7 +252,8 @@ namespace Tootega.Cockpit.Host
                     return;
 
                 case WebviewMessageKinds.FetchUsage:
-                    await _host.Usage.SendAsync(tabId);
+                    if (session.Engine() == EngineIds.Codex) await _host.Codex.SendUsageAsync(tabId, cwd);
+                    else await _host.Usage.SendAsync(tabId);
                     return;
 
                 case WebviewMessageKinds.EnableUsageTracking:
@@ -264,6 +263,13 @@ namespace Tootega.Cockpit.Host
                     return;
 
                 case WebviewMessageKinds.RemoteControl:
+                    if (session.Engine() == EngineIds.Codex)
+                    {
+                        _host.Post(HostMessages.RemoteState(false, "failed",
+                            "Remote Control is a Claude Code feature; Codex conversations do not have it."), tabId);
+                        return;
+                    }
+
                     _host.Remote.Toggle(tabId, cwd, session, _host.Tabs.Title(tabId));
                     return;
 
@@ -390,7 +396,8 @@ namespace Tootega.Cockpit.Host
                 }
 
                 case WebviewMessageKinds.McpRefresh:
-                    await _host.Extensions.SendMcpAsync(tabId, session);
+                    if (session.Engine() == EngineIds.Codex) await _host.Codex.SendMcpAsync(tabId, cwd);
+                    else await _host.Extensions.SendMcpAsync(tabId, session);
                     return;
 
                 case WebviewMessageKinds.SkillsRefresh:
@@ -411,7 +418,7 @@ namespace Tootega.Cockpit.Host
                 {
                     var payload = message.As<ExportMdPayload>();
                     await _host.Exporter.ExportAsync(cwd, payload.Markdown, payload.Html, payload.FileName,
-                                                     payload.Mode, session.Model(), session.Effort());
+                                                     payload.Mode, session.Model(), session.Effort(), session.Engine());
                     return;
                 }
 
@@ -466,18 +473,8 @@ namespace Tootega.Cockpit.Host
             _host.StartUsage();
             AutoResumeLast(tabId);
 
-            await ReportCliAsync();
+            await _host.ReportCliAsync();
             await RefreshModelsAsync();
-        }
-
-        private async Task ReportCliAsync()
-        {
-            var status = await _host.CliStatus.BuildStatusAsync();
-            var auth = await _host.CliStatus.BuildAuthAsync();
-
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            _host.Post(status);
-            _host.Post(auth);
         }
 
         private async Task RefreshModelsAsync()
@@ -619,7 +616,7 @@ namespace Tootega.Cockpit.Host
             }
 
             var tabId = _host.Tabs.CreateTab(cwd);
-            _host.Tabs.SessionFor(tabId).Resume(sessionId);
+            _host.ResumeInto(tabId, cwd, sessionId);
             _host.Tabs.SetTitle(tabId, _host.Library.TitleOf(cwd, sessionId));
             _host.ShowConversation(tabId);
         }
@@ -667,7 +664,7 @@ namespace Tootega.Cockpit.Host
             var latest = _host.Library.LatestSessionId(cwd);
             if (latest == null) return;
 
-            session.Resume(latest);
+            _host.ResumeInto(tabId, cwd, latest);
             _host.Tabs.SetTitle(tabId, _host.Library.TitleOf(cwd, latest));
             _host.ReplayTab(tabId, force: true);
         }

@@ -48,7 +48,10 @@ namespace Tootega.Cockpit.Stats
         private static readonly List<KeyValuePair<Regex, TokenPrice>> Prices =
             new List<KeyValuePair<Regex, TokenPrice>>
             {
-                Price("opus-5-5", 4, 20, 5, 0.2),
+                // Codex reports no price and this table is Claude's: a GPT id must not fall into
+            // DefaultPrice.
+            Price("^(?:gpt|codex)", 0, 0, 0, 0),
+            Price("opus-5-5", 4, 20, 5, 0.2),
                 Price("sonnet-5-5", 2, 10, 2.5, 0.1),
                 LongPromptTier(Price("haiku-5-5", 0.1, 0.5, 0.125, 0.01), 100_000, 0.5, 2.5, 0.625, 0.05),
                 Price("(?:fable|mythos)-5-2", 8, 40, 10, 0.2),

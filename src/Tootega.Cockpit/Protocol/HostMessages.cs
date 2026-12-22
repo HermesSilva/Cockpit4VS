@@ -23,14 +23,15 @@ namespace Tootega.Cockpit.Protocol
         public static HostMessage Config(SessionConfig config) =>
             new HostMessage("config", ("config", config));
 
-        public static HostMessage CliStatus(bool available, string version = null, string error = null,
+        /// <param name="engine">The agent this is about: tabs on different ones each read their own.</param>
+        public static HostMessage CliStatus(string engine, bool available, string version = null, string error = null,
                                             string latest = null, string cockpitVersion = null) =>
-            new HostMessage("cliStatus",
+            new HostMessage("cliStatus", ("engine", engine),
                 ("available", available), ("version", version), ("error", error),
                 ("latest", latest), ("cockpitVersion", cockpitVersion));
 
-        public static HostMessage Auth(bool loggedIn) =>
-            new HostMessage("auth", ("loggedIn", loggedIn));
+        public static HostMessage Auth(string engine, bool loggedIn) =>
+            new HostMessage("auth", ("engine", engine), ("loggedIn", loggedIn));
 
         public static HostMessage AuthRequired() =>
             new HostMessage("authRequired");

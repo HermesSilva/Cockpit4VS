@@ -17,13 +17,15 @@ namespace Tootega.Cockpit.Settings
         }
 
         public string ClaudePath => _options.ClaudePath;
+        public string CodexPath => _options.CodexPath;
         public bool TootegaEnabled => _options.TootegaEnabled;
         public string TootegaPath => _options.TootegaPath;
         public string TootegaServer => _options.TootegaServer;
-        public string Engine => _options.Engine;
 
         public string Model => _options.Model;
         public string Effort => _options.Effort;
+        public string CodexModel => _options.CodexModel;
+        public string CodexEffort => _options.CodexEffort;
         public string PermissionMode => _options.PermissionMode;
         public bool AllowAgents => _options.AllowAgents;
         public bool EnableTodoTools => _options.EnableTodoTools;

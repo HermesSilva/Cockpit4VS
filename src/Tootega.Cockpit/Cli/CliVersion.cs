@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -8,7 +9,7 @@ using System.Threading.Tasks;
 namespace Tootega.Cockpit.Cli
 {
     /// <summary>
-    /// Compares the installed Claude Code version with the latest published one. Port of
+    /// Compares the installed version of an engine CLI with the latest published one. Port of
     /// src/cli/CliVersion.ts.
     ///
     /// Best-effort throughout: a network failure yields null, which the UI reads as "up to
@@ -17,13 +18,14 @@ namespace Tootega.Cockpit.Cli
     /// </summary>
     internal static class CliVersion
     {
-        private const string Package = "@anthropic-ai/claude-code";
+        public const string ClaudePackage = "@anthropic-ai/claude-code";
+        public const string CodexPackage = "@openai/codex";
         private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(6);
         private static readonly Regex SemverPattern = new Regex(@"(\d+)\.(\d+)\.(\d+)", RegexOptions.Compiled);
         private static readonly object CacheLock = new object();
 
-        private static string _cachedLatest;
-        private static DateTime _cachedAt = DateTime.MinValue;
+        private static readonly Dictionary<string, (string Latest, DateTime At)> Cache =
+            new Dictionary<string, (string, DateTime)>(StringComparer.Ordinal);
 
         private static readonly Lazy<HttpClient> Client = new Lazy<HttpClient>(() =>
         {
@@ -44,17 +46,17 @@ namespace Tootega.Cockpit.Cli
         });
 
         /// <summary>Latest published version, or null when unknown. Cached for six hours.</summary>
-        public static async Task<string> GetLatestAsync()
+        public static async Task<string> GetLatestAsync(string package)
         {
             lock (CacheLock)
             {
-                if (DateTime.UtcNow - _cachedAt < CacheTtl) return _cachedLatest;
+                if (Cache.TryGetValue(package, out var hit) && DateTime.UtcNow - hit.At < CacheTtl) return hit.Latest;
             }
 
             string latest = null;
             try
             {
-                var url = "https://registry.npmjs.org/" + Package + "/latest";
+                var url = "https://registry.npmjs.org/" + package + "/latest";
                 using (var response = await Client.Value.GetAsync(url).ConfigureAwait(false))
                 {
                     if (response.IsSuccessStatusCode)
@@ -80,8 +82,7 @@ namespace Tootega.Cockpit.Cli
             {
                 // The timestamp is recorded even on failure, so a machine that is offline
                 // does not retry on every single status refresh.
-                _cachedLatest = latest;
-                _cachedAt = DateTime.UtcNow;
+                Cache[package] = (latest, DateTime.UtcNow);
             }
 
             return latest;
@@ -123,8 +124,7 @@ namespace Tootega.Cockpit.Cli
         {
             lock (CacheLock)
             {
-                _cachedLatest = null;
-                _cachedAt = DateTime.MinValue;
+                Cache.Clear();
             }
         }
     }

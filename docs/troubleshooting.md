@@ -147,7 +147,7 @@ The extension runs `claude` through `cmd.exe /s /c`, so it uses your `PATH` as a
 
 - Confirm the CLI works outside the IDE: `claude --version`.
 - If it is not on the `PATH`, set the full path in
-  **Tools > Options > Tootega Cockpit > Engine > Claude CLI path**.
+  **Tools > Options > Tootega Cockpit > Advanced > Claude CLI path**.
 - If you have just installed it, restart Visual Studio: a process inherits the environment it
   was started with, and the installer's `PATH` change does not reach an IDE that was already
   running.

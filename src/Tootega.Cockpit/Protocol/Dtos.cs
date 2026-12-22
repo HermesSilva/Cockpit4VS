@@ -508,6 +508,7 @@ namespace Tootega.Cockpit.Protocol
         /// <summary>Official display_name. Absent means derive from the id.</summary>
         public string Label { get; set; }
         public long? ContextTokens { get; set; }
+        public long? MaxContextTokens { get; set; }
         /// <summary>USD per 1M input tokens.</summary>
         public double? InMTok { get; set; }
         /// <summary>USD per 1M output tokens.</summary>
@@ -518,7 +519,7 @@ namespace Tootega.Cockpit.Protocol
 
     internal sealed class SessionConfig
     {
-        /// <summary>claude | tootega — which binary backs the session.</summary>
+        /// <summary>claude | codex | tootega — which agent backs the active tab.</summary>
         public string Engine { get; set; }
         public List<string> Engines { get; set; }
         /// <summary>Selected value; 'default' means the CLI's own default.</summary>
@@ -536,8 +537,6 @@ namespace Tootega.Cockpit.Protocol
         public string DefaultEffort { get; set; }
         public string PermissionMode { get; set; }
         public List<string> PermissionModes { get; set; }
-        /// <summary>Allow agents (Task) and workflows. Off saves tokens.</summary>
-        public bool AllowAgents { get; set; }
         public bool ShowThinking { get; set; }
         public bool SpellCheck { get; set; }
         public bool ExpandToolCards { get; set; }
@@ -568,6 +567,8 @@ namespace Tootega.Cockpit.Protocol
         public int? AssistantCount { get; set; }
         public int? ToolCount { get; set; }
         public string Model { get; set; }
+        /// <summary>The agent that owns the conversation. Absent means claude.</summary>
+        public string Engine { get; set; }
     }
 
     /// <summary>A parallel tab: what the host keeps about each conversation.</summary>
@@ -579,6 +580,8 @@ namespace Tootega.Cockpit.Protocol
         public string Status { get; set; }
         /// <summary>The transcript id, matching <see cref="SessionInfo.Id"/>.</summary>
         public string SessionId { get; set; }
+        /// <summary>claude | codex | tootega.</summary>
+        public string Engine { get; set; }
 
         /// <summary>
         /// The folder this tab's conversation runs in. Shown on the tab so two tabs on

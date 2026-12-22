@@ -28,3 +28,14 @@ export function t(key: StringKey, ...args: (string | number)[]): string {
 }
 
 export type Translator = typeof t;
+
+/** Codex tabs: texts that name the agent come from their `<key>.codex` variant. */
+const codexT: Translator = (key, ...args) => {
+  const variant = `${key}.codex` as StringKey;
+  return t(variant in strings ? variant : key, ...args);
+};
+
+/** The lookup for a tab's agent. Stable per agent, so memoised components keep their props. */
+export function translatorFor(engine: string | undefined): Translator {
+  return engine === 'codex' ? codexT : t;
+}

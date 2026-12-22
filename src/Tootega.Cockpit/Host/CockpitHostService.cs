@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Threading;
@@ -38,6 +39,8 @@ namespace Tootega.Cockpit.Host
 
         private readonly SurfaceBroadcaster _surfaces;
         private readonly TabRegistry _tabs;
+        /// <summary>Background commands' live output, in the Output window (shared by every tab).</summary>
+        private readonly BgOutputPane _bgPane = new BgOutputPane();
         private readonly SessionLibrary _library;
         private readonly EditorBridge _editor;
         private readonly ModelCatalog _models;
@@ -54,6 +57,7 @@ namespace Tootega.Cockpit.Host
         private readonly DiffLauncher _diff;
         private readonly UsageMonitor _usage;
         private readonly RemoteControlBroker _remote;
+        private readonly CodexBroker _codex;
 
         private CacheKeeper _cacheKeeper;
         private bool _disposed;
@@ -63,22 +67,24 @@ namespace Tootega.Cockpit.Host
             _package = package ?? throw new ArgumentNullException(nameof(package));
             _settings = new OptionsSettings(options ?? throw new ArgumentNullException(nameof(options)));
 
-            _engines = new Engines(_settings);
             _statsStore = new StatsStore();
             _skillIndex = new SkillBodyIndex();
             _taskTimings = new TaskTimings();
             _state = new StateStore();
+            _engines = new Engines(_settings, _state);
+            _allowAgents = _settings.AllowAgents;
 
             _surfaces = new SurfaceBroadcaster();
             _editor = new EditorBridge(package);
             _models = new ModelCatalog(_state);
             _cliStatus = new CliStatusReporter(_engines);
-            _library = new SessionLibrary(new SessionStore(), _state);
+            _library = new SessionLibrary(new SessionStore(), new SessionStore(CodexBridge.TranscriptsRoot), _state);
 
             _tabs = new TabRegistry(CreateSession, () => _editor.WorkspaceCwd());
             _tabs.Changed += (s, e) =>
             {
                 PostTabs();
+                OnActiveEngineMaybeChanged();
 
                 // VSTHRD010: RefreshCaptions reads as UI-affinitized because the UI call is in
                 // its body, but that call is inside a switch to the main thread — which is
@@ -99,13 +105,15 @@ namespace Tootega.Cockpit.Host
             _extensions = new ExtensionsBroker(new PluginManager(ai), _state,
                                                () => _engines.PathFor(EngineIds.Claude), Post);
             _vault = new VaultBroker(CreateVault(), Post);
-            _exporter = new ConversationExporter(_editor, () => _engines.PathFor(EngineIds.Claude));
+            _exporter = new ConversationExporter(_editor, _engines.PathFor);
             _diff = new DiffLauncher();
 
             _usage = new UsageMonitor(_state, () => _engines.PathFor(EngineIds.Claude),
                                       () => _tabs.Entries, Post);
             _remote = new RemoteControlBroker(_editor, () => _engines.PathFor(EngineIds.Claude),
                                               tabId => ReplayTab(tabId, force: true), Post);
+
+            _codex = new CodexBroker(_state, () => _engines.PathFor(EngineIds.Codex), Post);
 
             _router = new CockpitMessageRouter(this);
             _surfaces.MessageReceived += OnSurfaceMessage;
@@ -132,6 +140,7 @@ namespace Tootega.Cockpit.Host
         internal DiffLauncher Diff => _diff;
         internal UsageMonitor Usage => _usage;
         internal RemoteControlBroker Remote => _remote;
+        internal CodexBroker Codex => _codex;
 
         /// <summary>
         /// The vault, or null when this machine has no usable credential store.
@@ -222,6 +231,7 @@ namespace Tootega.Cockpit.Host
             var hooks = new SessionHooks
             {
                 Emit = message => Post(message, tabId),
+                BgOutput = _bgPane,
 
                 OnBusy = busy =>
                 {
@@ -250,13 +260,18 @@ namespace Tootega.Cockpit.Host
                     if (commands != null && commands.Count > 0)
                         Post(HostMessages.SlashCommands(commands), tabId);
 
+                    // Only a conversation that picked no model reveals Codex's own default.
+                    var started = _tabs.SessionFor(tabId);
+                    if (started.Engine() == EngineIds.Codex && started.Model() == ModelCatalog.DefaultModelId)
+                        _codex.ObserveDefault(model);
+
                     SendConfig();
                     SendSessions(tabId);
                 },
 
                 OnAuthRequired = () => Post(HostMessages.AuthRequired(), tabId),
 
-                OnTurnError = error => Post(HostMessages.Error(DescribeTurnError(error)), tabId),
+                OnTurnError = error => Post(HostMessages.Error(DescribeTurnError(error, _tabs.SessionFor(tabId).Engine())), tabId),
 
                 // Both of these arrive on a CLI reader thread and need DTE, so they hop to the
                 // UI thread and wait. Waiting is correct here rather than fire-and-forget: the
@@ -287,14 +302,16 @@ namespace Tootega.Cockpit.Host
                     return _editor.SavePlanFile(plan, _tabs.Cwd(tabId));
                 }),
 
-                ClaudePath = engine => _engines.PathFor(engine ?? _engines.Current),
+                ClaudePath = engine => _engines.PathFor(engine ?? _engines.Default),
 
                 // The tab's folder, read per turn rather than captured: the user can move a tab
                 // to another folder, and the next turn has to start there.
                 Cwd = () => _tabs.Cwd(tabId),
 
-                Engine = () => _engines.Current,
+                // Every tab is pinned below: this only answers a session without a pin.
+                Engine = () => _engines.Default,
                 EngineServer = () => _engines.TootegaServer,
+                CodexTranscriptDir = () => _library.CodexDirectory(_tabs.Cwd(tabId)),
 
                 Settings = () => new SessionDefaults
                 {
@@ -303,6 +320,8 @@ namespace Tootega.Cockpit.Host
                     Permission = Blank(_settings.PermissionMode) ?? ModelCatalog.DefaultModelId,
                     AllowAgents = _settings.AllowAgents,
                     EnableTodoTools = _settings.EnableTodoTools,
+                    CodexModel = Blank(_settings.CodexModel) ?? ModelCatalog.DefaultModelId,
+                    CodexEffort = Blank(_settings.CodexEffort) ?? ModelCatalog.DefaultModelId,
                 },
 
                 // Empty follows the conversation, which is what the user is actually writing in.
@@ -321,6 +340,7 @@ namespace Tootega.Cockpit.Host
             };
 
             var session = new CockpitSession(hooks, _statsStore, _skillIndex);
+            session.SetEngine(_engines.Default);
 
             // The folder's skill overrides apply from the first spawn: they are start-up
             // arguments, so a session built without them would list skills the user turned off.
@@ -344,12 +364,12 @@ namespace Tootega.Cockpit.Host
             return SystemPromptTemplate.Build(_settings.SystemPromptText, _tabs.Cwd(tabId));
         }
 
-        private static string DescribeTurnError(TurnError error)
+        private static string DescribeTurnError(TurnError error, string engine)
         {
             switch (error?.Kind)
             {
                 case TurnErrorKind.Aborted:
-                    return "The Claude process exited unexpectedly (code " + (error.Code?.ToString() ?? "?") +
+                    return Engines.LabelFor(engine) + " exited unexpectedly (code " + (error.Code?.ToString() ?? "?") +
                            ") before finishing the turn. Send again to continue.";
 
                 case TurnErrorKind.Transient:
@@ -385,7 +405,7 @@ namespace Tootega.Cockpit.Host
             var active = _tabs.Active();
             var options = _models.Options(active.Model());
 
-            Post(HostMessages.Config(new SessionConfig
+            var config = new SessionConfig
             {
                 Engine = active.Engine(),
                 Engines = new List<string>(_engines.Available),
@@ -401,7 +421,6 @@ namespace Tootega.Cockpit.Host
                 {
                     "default", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions",
                 },
-                AllowAgents = active.AllowAgents(),
                 ShowThinking = _settings.ShowThinking,
                 SpellCheck = _settings.SpellCheck,
                 ExpandToolCards = _settings.ExpandToolCards,
@@ -409,7 +428,114 @@ namespace Tootega.Cockpit.Host
                 UserName = UserName(),
                 VoiceCorrect = _settings.VoiceCorrect,
                 Verbosity = Blank(_settings.Verbosity) ?? "verbose",
-            }));
+            };
+
+            if (active.Engine() == EngineIds.Codex) _codex.Fill(config, active);
+            Post(HostMessages.Config(config));
+        }
+
+        // ---- Engines ----
+
+        /// <summary>The agent the hub last showed: it is about the active conversation's.</summary>
+        private string _shownEngine;
+        private string _shownTab;
+        private bool _allowAgents;
+
+        /// <summary>
+        /// The hub's pickers, header and sign-in follow the active conversation, and conversations
+        /// can be on different agents: they are re-sent when another one takes the front.
+        /// </summary>
+        private void OnActiveEngineMaybeChanged()
+        {
+            var tab = _tabs.ActiveTab;
+            if (tab == null || !_tabs.Has(tab)) return;
+
+            var engine = _tabs.SessionFor(tab).Engine();
+            var engineChanged = engine != _shownEngine;
+            if (!engineChanged && tab == _shownTab) return;
+
+            _shownTab = tab;
+            _shownEngine = engine;
+            SendConfig();
+            if (engineChanged) ReportCliSoon();
+        }
+
+        private void ReportCliSoon()
+        {
+#pragma warning disable VSSDK007
+            ThreadHelper.JoinableTaskFactory.RunAsync(ReportCliAsync).FileAndForget("tootega/cockpit/reportCli");
+#pragma warning restore VSSDK007
+        }
+
+        /// <summary>
+        /// The CLI of every agent in use — each window reads its own conversation's — and the
+        /// account of the active one.
+        /// </summary>
+        internal async Task ReportCliAsync()
+        {
+            var tab = _tabs.EnsureActiveTab();
+            var active = _tabs.SessionFor(tab).Engine();
+            var cwd = _tabs.Cwd(tab);
+            var inUse = _tabs.Sessions.Select(s => s.Engine()).Distinct().ToList();
+
+            foreach (var engine in inUse) Post(await _cliStatus.BuildStatusAsync(engine));
+
+            if (active == EngineIds.Codex)
+            {
+                var loggedIn = await _codex.LoggedInAsync(cwd);
+                if (loggedIn.HasValue) Post(HostMessages.Auth(active, loggedIn.Value));
+            }
+            else if (active == EngineIds.Tootega) Post(HostMessages.Auth(active, true)); // no account to sign in to
+            else Post(await _cliStatus.BuildAuthAsync());
+
+            if (!inUse.Contains(EngineIds.Codex) || !await _codex.RefreshModelsAsync(cwd)) return;
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            SendConfig();
+        }
+
+        /// <summary>
+        /// A pick in the panel's Agent picker.
+        ///
+        /// A conversation belongs to the agent that wrote it, so a tab that has one keeps it and
+        /// the pick opens another beside it — which is how two agents work at the same time. An
+        /// empty tab just changes agent.
+        /// </summary>
+        internal void PickEngine(string tabId, string requested)
+        {
+            var engine = _engines.Narrow(requested);
+            var session = _tabs.SessionFor(tabId);
+            if (session.Engine() == engine) return;
+
+            _engines.Remember(engine);
+            if (session.HasConversation || session.Busy)
+            {
+                OpenConversation(_tabs.Cwd(tabId));
+                // The picker in the hub has to stop showing the choice as the old tab's.
+                SendConfig();
+                return;
+            }
+
+            session.SetEngine(engine);
+            PendingRestart = false; // nothing is running to restart
+            PostTabs();
+            Post(HostMessages.Stats(session.Snapshot()), tabId);
+            Post(HostMessages.SlashCommands(new List<string>()), tabId);
+            OnActiveEngineMaybeChanged();
+            SendConfig();
+        }
+
+        /// <summary>Tools &gt; Options was applied: what only reaches a CLI at start restarts it.</summary>
+        internal void OnOptionsApplied()
+        {
+            if (_settings.AllowAgents != _allowAgents)
+            {
+                _allowAgents = _settings.AllowAgents;
+                // Stopping is enough: the next message resumes the conversation with the new value.
+                foreach (var session in _tabs.Sessions) session.Stop();
+            }
+
+            if (_tabs.ActiveTab != null) SendConfig();
         }
 
         /// <summary>
@@ -451,8 +577,12 @@ namespace Tootega.Cockpit.Host
 
         internal (string Model, string Effort, string Verbosity) TimingScope(CockpitSession session)
         {
+            var effort = session.Effort() ?? ModelCatalog.DefaultModelId;
+            if (session.Engine() == EngineIds.Codex && effort == ModelCatalog.DefaultModelId)
+                effort = _codex.DefaultEffort(session) ?? effort;
+
             return (session.Model() ?? ModelCatalog.DefaultModelId,
-                    session.Effort() ?? ModelCatalog.DefaultModelId,
+                    effort,
                     Blank(_settings.Verbosity) ?? "verbose");
         }
 
@@ -718,16 +848,45 @@ namespace Tootega.Cockpit.Host
             if (latest == null) return;
 
             var tabId = _tabs.CreateTab(cwd);
-            _tabs.SessionFor(tabId).Resume(latest);
+            ResumeInto(tabId, cwd, latest);
             _tabs.SetTitle(tabId, _library.TitleOf(cwd, latest));
             ShowConversation(tabId);
         }
 
-        // Sign-in and update run in a visible console: they are interactive, and hiding them
-        // would leave the user waiting on a prompt nobody showed.
-        public void LoginCli() => _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Claude)) + " /login", "Claude sign-in");
+        /// <summary>Opens a saved conversation in a tab, on the agent that wrote it.</summary>
+        internal void ResumeInto(string tabId, string cwd, string sessionId)
+        {
+            var session = _tabs.SessionFor(tabId);
+            session.SetEngine(_library.EngineOf(cwd, sessionId));
+            session.Resume(sessionId);
+            PostTabs();
+            OnActiveEngineMaybeChanged();
+        }
 
-        public void LogoutCli() => _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Claude)) + " /logout", "Claude sign-out");
+        private bool OnCodex => _tabs.Active().Engine() == EngineIds.Codex;
+
+        // Sign-in and update run in a visible console: they are interactive, and hiding them
+        // would leave the user waiting on a prompt nobody showed. They act on the active
+        // conversation's agent, which is the one the hub shows.
+        public void LoginCli()
+        {
+            if (OnCodex) _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Codex)) + " login", "Codex sign-in");
+            else _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Claude)) + " /login", "Claude sign-in");
+        }
+
+        public void LogoutCli()
+        {
+            if (OnCodex) _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Codex)) + " logout", "Codex sign-out");
+            else _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Claude)) + " /logout", "Claude sign-out");
+        }
+
+        /// <summary>npm is Codex's own channel, for installing and for updating.</summary>
+        internal bool InstallCodex()
+        {
+            if (!OnCodex) return false;
+            _editor.RunVisible("npm install -g @openai/codex@latest", "Codex CLI install");
+            return true;
+        }
 
         private static string Quote(string path)
         {

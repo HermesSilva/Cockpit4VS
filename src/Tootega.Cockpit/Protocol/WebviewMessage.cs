@@ -135,7 +135,6 @@ namespace Tootega.Cockpit.Protocol
         public const string SetEffort = "setEffort";
         public const string SetPermissionMode = "setPermissionMode";
         public const string SetEngine = "setEngine";
-        public const string SetAllowAgents = "setAllowAgents";
         public const string SetKeepCacheAlive = "setKeepCacheAlive";
 
         // Sessions

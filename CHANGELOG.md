@@ -9,6 +9,27 @@ of builds it took to get there.
 
 ## Unreleased
 
+## 1.0.81 — 2026-12-22
+
+- **Added:** follow Claude Code background commands in the *Cockpit: Background* Output pane.
+- **Added:** hover over a Codex model’s context size to compare its default and maximum usable
+  windows. The context bar reflects the active session. Cache reads accumulate across requests.
+
+- **Added:** Codex CLI as a second agent. The new **Agent** picker, left of Model, chooses Claude
+  Code or Codex per conversation, so conversations on different agents work side by side. Picking
+  the other agent in a conversation that already started opens a new window; an empty one just
+  switches. Codex conversations have streaming, tool cards with diffs, approvals, questions, plan
+  mode, mid-turn messages, `/compact` and the context guard, skills, MCP, account limits, rewind,
+  resume, subagents and the AI export. They need Node.js on the `PATH`.
+- **Added:** the top of the hub always names the CLI in use with its version, or says it is not
+  installed or not signed in, with the button that fixes it.
+- **Added:** options *Codex CLI path*, *Codex model* and *Codex effort*. Saved Codex contexts are
+  listed with Claude's, with a badge.
+- **Changed:** the *Agents & workflows* checkbox left the panel. It is now only the *Allow agents*
+  option, off by default, for both agents.
+- **Changed:** the *Engine* category left the options page. The CLI paths and the local Tootega
+  engine moved to *Advanced*, and the *Engine* option is gone: the agent is chosen in the panel.
+
 ## 1.0.80 — 2026-11-27
 
 - **Changed:** usage window. The *Current session* row is hidden while the account has no figure

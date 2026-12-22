@@ -596,6 +596,58 @@ namespace Tootega.Cockpit.Tests
             Assert.Equal(0, LastOfKind("background").Value.GetProperty("tasks").GetArrayLength());
         }
 
+        [Fact]
+        public void ParsesTheBackgroundLaunchResult()
+        {
+            // The text CLI 2.1.x returns for a run_in_background Bash/PowerShell call (captured 2026-11-30).
+            const string text =
+                "Command running in background with ID: by8ldcu84. Output is being written to: " +
+                "C:\\Users\\x\\AppData\\Local\\Temp\\claude\\9f67\\e56b\\tasks\\by8ldcu84.output. " +
+                "You will be notified when it completes. To check interim output, use Read on that file path.";
+
+            Assert.True(BgOutputTail.TryParseLaunch(text, out var id, out var path));
+            Assert.Equal("by8ldcu84", id);
+            Assert.Equal("C:\\Users\\x\\AppData\\Local\\Temp\\claude\\9f67\\e56b\\tasks\\by8ldcu84.output", path);
+            Assert.False(BgOutputTail.TryParseLaunch("hello", out _, out _));
+        }
+
+        private sealed class RecordingSink : IBgOutputSink
+        {
+            public readonly List<string> Log = new List<string>();
+            public void Begin(string id, string tool, string label, string command) { lock (Log) Log.Add("begin " + id + " " + tool + " " + label + " $ " + command); }
+            public void Write(string id, string chunk) { lock (Log) Log.Add("write " + chunk); }
+            public void End(string id, string status, int? exitCode) { lock (Log) Log.Add("end " + id + " " + status + " " + exitCode); }
+        }
+
+        [Fact]
+        public void StreamsABackgroundCommandsOutputToTheSinkOnce()
+        {
+            var sink = new RecordingSink();
+            var session = NewSession(new SessionHooks { BgOutput = sink });
+            var file = Path.Combine(_root, "t1.output");
+            File.WriteAllText(file, "linha 1\n");
+
+            session.HandleEvent(Event("{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"role\":\"assistant\",\"content\":[" +
+                                      "{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"PowerShell\"," +
+                                      "\"input\":{\"command\":\"npm run build\",\"run_in_background\":true}}]}}"));
+            session.HandleEvent(Event("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"t1\",\"tool_use_id\":\"tu1\",\"description\":\"build\"}"));
+            var launch = "Command running in background with ID: t1. Output is being written to: " + file + ". You will be notified.";
+            session.HandleEvent(Event("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\"," +
+                                      "\"tool_use_id\":\"tu1\",\"content\":" + JsonSerializer.Serialize(launch) + "}]}}"));
+            File.AppendAllText(file, "linha 2 – ção\n");
+            session.HandleEvent(Event("{\"type\":\"system\",\"subtype\":\"task_updated\",\"task_id\":\"t1\",\"patch\":{\"status\":\"failed\"}}"));
+            session.HandleEvent(Event("{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"t1\",\"status\":\"failed\"," +
+                                      "\"output_file\":" + JsonSerializer.Serialize(file) + ",\"summary\":\"Background command failed with exit code 3\"}"));
+
+            List<string> log;
+            lock (sink.Log) log = sink.Log.ToList();
+            Assert.Equal("begin t1 PowerShell build $ npm run build", log[0]);
+            // Every byte once: the second end event must not re-read the file.
+            Assert.Equal("linha 1\nlinha 2 – ção\n", string.Concat(log.Where(l => l.StartsWith("write ")).Select(l => l.Substring(6))));
+            // One verdict, carrying the exit code that only the notification knows.
+            Assert.Equal(new[] { "end t1 failed 3" }, log.Where(l => l.StartsWith("end ")).ToArray());
+        }
+
         // --- Compaction ---
 
         [Fact]

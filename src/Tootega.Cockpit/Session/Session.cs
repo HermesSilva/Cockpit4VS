@@ -72,12 +72,28 @@ namespace Tootega.Cockpit.Session
         /// <summary>tool_use id to tool name, so a task can be named when task_started arrives.</summary>
         private readonly Dictionary<string, string> _toolNames = new Dictionary<string, string>(StringComparer.Ordinal);
 
+        /// <summary>tool_use id to the command it runs, echoed as the first line of the task's output.</summary>
+        private readonly Dictionary<string, string> _toolCommands = new Dictionary<string, string>(StringComparer.Ordinal);
+        /// <summary>Task id to command, once task_started tied the task to its tool_use.</summary>
+        private readonly Dictionary<string, string> _bgCommands = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Follows the .output file the engine writes for each background command and hands the
+        /// new bytes to <see cref="SessionHooks.BgOutput"/> (see BgOutputTail). The tail calls back
+        /// from timer threads, so the bookkeeping below is guarded by <see cref="_bgGate"/>.
+        /// </summary>
+        private readonly BgOutputTail _bgOutput;
+        private readonly object _bgGate = new object();
+        /// <summary>Tasks the sink already knows about.</summary>
+        private readonly HashSet<string> _bgBegun = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>Tasks being drained after they left the live list, with their name.</summary>
+        private readonly Dictionary<string, BackgroundTask> _bgEnding = new Dictionary<string, BackgroundTask>(StringComparer.Ordinal);
+
         // Per-tab overrides. Null means "use the settings default".
         public string EngineOverride { get; private set; }
         public string ModelOverride { get; private set; }
         public string EffortOverride { get; private set; }
         public string PermissionOverride { get; private set; }
-        public bool? AllowAgentsOverride { get; private set; }
 
         /// <summary>Empty history already announced for this tab. Local engine only.</summary>
         private bool _historyAnnounced;
@@ -110,6 +126,7 @@ namespace Tootega.Cockpit.Session
             _hooks = hooks ?? throw new ArgumentNullException(nameof(hooks));
             _statsStore = statsStore ?? new StatsStore();
             _skillIndex = skillIndex ?? new SkillBodyIndex();
+            _bgOutput = new BgOutputTail(BgWrite);
             Stats = NewStats();
             _guard = new ContextGuard(new GuardIO(this), () =>
             {
@@ -184,19 +201,41 @@ namespace Tootega.Cockpit.Session
         // ---- Effective configuration ----
 
         public string Engine() => EngineOverride ?? _hooks.Engine?.Invoke() ?? EngineIds.Claude;
-        public string Model() => ModelOverride ?? Defaults().Model;
-        public string Effort() => EffortOverride ?? Defaults().Effort;
+        public string Model() =>
+            ModelOverride ?? (Engine() == EngineIds.Codex ? Defaults().CodexModel ?? "default" : Defaults().Model);
+        public string Effort() =>
+            EffortOverride ?? (Engine() == EngineIds.Codex ? Defaults().CodexEffort ?? "default" : Defaults().Effort);
         public string Permission() => PermissionOverride ?? Defaults().Permission;
-        public bool AllowAgents() => AllowAgentsOverride ?? Defaults().AllowAgents;
+        /// <summary>Subagents and workflows: an option only, off by default.</summary>
+        public bool AllowAgents() => Defaults().AllowAgents;
 
         private SessionDefaults Defaults() => _hooks.Settings?.Invoke() ?? new SessionDefaults();
 
-        /// <summary>Changing the engine changes which program answers, so the process has to go.</summary>
+        /// <summary>A conversation exists, live or on disk. It belongs to the engine that wrote it.</summary>
+        public bool HasConversation => (SessionId ?? ResumeId) != null;
+
+        /// <summary>
+        /// Changing engine changes which program answers, and no engine knows another's
+        /// conversations, models, commands or skills: the tab starts over. The host only does
+        /// this to a tab with no conversation yet.
+        ///
+        /// Always pins, even to the engine in force: a pick in one tab changes the default, and
+        /// must never move another one.
+        /// </summary>
         public void SetEngine(string engine)
         {
-            if (Engine() == engine) return;
+            var changed = Engine() != engine;
+            if (changed) ClearConversation();
             EngineOverride = engine;
-            Stop();
+            if (!changed) return;
+
+            ModelOverride = null;
+            EffortOverride = null;
+            SlashCommands = new List<string>();
+            LastSkills = null;
+            LastTools = null;
+            LastMcpServers = null;
+            LastMcpErrors = null;
         }
 
         // Each of these restarts the CLI on the next send: they are start-up arguments, not
@@ -204,7 +243,6 @@ namespace Tootega.Cockpit.Session
         public void SetModel(string model) { ModelOverride = model; Stop(); }
         public void SetEffort(string effort) { EffortOverride = effort; Stop(); }
         public void SetPermission(string mode) { PermissionOverride = mode; Stop(); }
-        public void SetAllowAgents(bool value) { AllowAgentsOverride = value; Stop(); }
 
         // ---- Lifecycle ----
 
@@ -222,6 +260,8 @@ namespace Tootega.Cockpit.Session
                 Cwd = _hooks.Cwd?.Invoke(),
                 Engine = engine,
                 Server = engine == EngineIds.Tootega ? _hooks.EngineServer?.Invoke() : null,
+                BridgePath = engine == EngineIds.Codex ? CodexBridge.ScriptPath : null,
+                TranscriptDir = engine == EngineIds.Codex ? _hooks.CodexTranscriptDir?.Invoke() : null,
                 Model = !string.IsNullOrEmpty(model) && model != "default" ? model : null,
                 Effort = !string.IsNullOrEmpty(effort) && effort != "default" ? effort : null,
                 PermissionMode = Permission(),
@@ -254,7 +294,9 @@ namespace Tootega.Cockpit.Session
         private void OnStderr(string text)
         {
             Log.Info("[cli stderr] " + (text ?? string.Empty).Trim());
-            if (SessionHeuristics.IsAuthError(text)) _hooks.OnAuthRequired?.Invoke();
+            // Codex logs auth noise on stderr even when it goes on to answer; when it matters, the
+            // turn itself fails with the way out in its text.
+            if (Engine() != EngineIds.Codex && SessionHeuristics.IsAuthError(text)) _hooks.OnAuthRequired?.Invoke();
         }
 
         private void OnExit(int? code)
@@ -688,6 +730,11 @@ namespace Tootega.Cockpit.Session
                     if (toolUseId == null || !_toolNames.TryGetValue(toolUseId, out var tool))
                         tool = SessionHeuristics.TaskTool(ReadExtraString(value, "task_type"));
                     if (toolUseId != null) _toolNames.Remove(toolUseId);
+                    if (toolUseId != null && _toolCommands.TryGetValue(toolUseId, out var command))
+                    {
+                        _toolCommands.Remove(toolUseId);
+                        lock (_bgGate) _bgCommands[taskId] = command;
+                    }
 
                     AddBackgroundTask(taskId, tool, ReadExtraString(value, "description") ?? taskId);
                     return;
@@ -703,7 +750,12 @@ namespace Tootega.Cockpit.Session
                     // killed by the agent. background_tasks_changed covers this too, but closing
                     // here avoids depending on the order between the two events.
                     if (taskId != null && !string.IsNullOrEmpty(status) && status != "running")
+                    {
+                        _bgTasks.TryGetValue(taskId, out var known);
                         ClearBackgroundTask(taskId);
+                        FinishBackgroundOutput(taskId, status, value.Subtype, ReadExtraString(value, "output_file"),
+                                               ReadExtraString(value, "summary"), known);
+                    }
 
                     // A task finishing while the session is idle makes the CLI open a turn of
                     // its own to react. Without marking busy, that turn's result would be
@@ -750,6 +802,11 @@ namespace Tootega.Cockpit.Session
                     {
                         _guard.OnCompactBoundary(null, null, null);
                     }
+                    return;
+
+                case "context_window":
+                    // The Codex bridge learns the window with the first usage, after the init.
+                    if (value.ContextWindow.GetValueOrDefault() > 0) Stats.SetContextLimit(value.ContextWindow.Value);
                     return;
 
                 case "init":
@@ -931,7 +988,7 @@ namespace Tootega.Cockpit.Session
 
             var errorText = (value.Result ?? ReadExtraString(value, "error") ?? string.Empty).Trim();
 
-            if (value.IsError == true && SessionHeuristics.IsAuthError(errorText))
+            if (value.IsError == true && Engine() != EngineIds.Codex && SessionHeuristics.IsAuthError(errorText))
             {
                 _hooks.OnAuthRequired?.Invoke();
             }
@@ -1133,7 +1190,12 @@ namespace Tootega.Cockpit.Session
                                  block.Input.Value.TryGetProperty("run_in_background", out var flag) &&
                                  flag.ValueKind == JsonValueKind.True;
 
-                if (block.Name == "Workflow" || background) _toolNames[block.Id] = block.Name;
+                if (block.Name == "Workflow" || background)
+                {
+                    _toolNames[block.Id] = block.Name;
+                    var command = block.Input.HasValue ? ReadString(block.Input.Value, "command") : null;
+                    if (command != null) _toolCommands[block.Id] = command;
+                }
             }
         }
 
@@ -1180,6 +1242,15 @@ namespace Tootega.Cockpit.Session
             {
                 if (block?.Type != "tool_result") continue;
                 Emit(HostMessages.ToolResult(block.ToolUseId, block.Content, block.IsError));
+
+                // Background launch: its result names the file the engine streams the output to.
+                if (_hooks.BgOutput != null &&
+                    BgOutputTail.TryParseLaunch(ResultText(block.Content), out var taskId, out var path) &&
+                    _bgTasks.ContainsKey(taskId))
+                {
+                    BgBegin(taskId, null);
+                    _bgOutput.Start(taskId, path);
+                }
             }
         }
 
@@ -1227,7 +1298,10 @@ namespace Tootega.Cockpit.Session
             foreach (var id in _bgTasks.Keys.ToList())
             {
                 if (live.ContainsKey(id)) continue;
+                var known = _bgTasks[id];
                 _bgTasks.Remove(id);
+                // Killed tasks emit no notification: this is the only place they end.
+                FinishBackgroundOutput(id, "killed", null, null, null, known);
                 changed = true;
             }
 
@@ -1249,9 +1323,87 @@ namespace Tootega.Cockpit.Session
         private void ResetBackgroundTasks()
         {
             _toolNames.Clear();
+            _toolCommands.Clear();
+            _bgOutput.StopAll();
+            List<string> begun;
+            lock (_bgGate)
+            {
+                begun = _bgBegun.ToList();
+                _bgBegun.Clear();
+                _bgEnding.Clear();
+                _bgCommands.Clear();
+            }
+            foreach (var id in begun) _hooks.BgOutput?.End(id, "killed", null);
             if (_bgTasks.Count == 0) return;
             _bgTasks.Clear();
             EmitBackground();
+        }
+
+        /// <summary>Tells the sink about a task the first time there is something to show for it.</summary>
+        private void BgBegin(string id, BackgroundTask known)
+        {
+            var sink = _hooks.BgOutput;
+            if (sink == null) return;
+            string command;
+            lock (_bgGate)
+            {
+                if (!_bgBegun.Add(id)) return;
+                if (known == null && !_bgEnding.TryGetValue(id, out known)) _bgTasks.TryGetValue(id, out known);
+                _bgCommands.TryGetValue(id, out command);
+            }
+            sink.Begin(id, known?.Tool ?? "Bash", known?.Label ?? id, command);
+        }
+
+        private void BgWrite(string id, string chunk)
+        {
+            BgBegin(id, null);
+            _hooks.BgOutput?.Write(id, chunk);
+        }
+
+        /// <summary>
+        /// Last read of a finished task's output, then its verdict. task_updated and
+        /// task_notification both end a task — the first one drains the file, the second only
+        /// carries the exit code (in its summary), so the verdict goes out once, with the code.
+        /// </summary>
+        private void FinishBackgroundOutput(string id, string status, string subtype, string outputFile,
+                                            string summary, BackgroundTask known)
+        {
+            if (known != null) lock (_bgGate) _bgEnding[id] = known;
+            _bgOutput.Finish(id, outputFile);
+
+            int? code = null;
+            var m = Regex.Match(summary ?? string.Empty, @"exit code (-?\d+)", RegexOptions.IgnoreCase);
+            if (m.Success && int.TryParse(m.Groups[1].Value, out var parsed)) code = parsed;
+
+            // Wait for the event that knows the exit code; killed/stopped never get one. If it
+            // does not come (it is not guaranteed), close the story without the code.
+            if (code == null && subtype == "task_updated" && (status == "completed" || status == "failed"))
+            {
+                _ = Task.Delay(3000).ContinueWith(_ => FinishBackgroundOutput(id, status, null, null, null, null),
+                                                  TaskScheduler.Default);
+                return;
+            }
+
+            lock (_bgGate)
+            {
+                _bgEnding.Remove(id);
+                _bgCommands.Remove(id);
+                if (!_bgBegun.Remove(id)) return;
+            }
+            _hooks.BgOutput?.End(id, status, code);
+        }
+
+        /// <summary>Plain text of a tool_result's content (string or array of text blocks).</summary>
+        private static string ResultText(JsonElement? content)
+        {
+            if (content == null) return string.Empty;
+            var c = content.Value;
+            if (c.ValueKind == JsonValueKind.String) return c.GetString() ?? string.Empty;
+            if (c.ValueKind != JsonValueKind.Array) return string.Empty;
+            var sb = new System.Text.StringBuilder();
+            foreach (var part in c.EnumerateArray())
+                if (ReadString(part, "type") == "text") sb.Append(ReadString(part, "text"));
+            return sb.ToString();
         }
 
         private void EmitBackground()
@@ -1396,6 +1548,7 @@ namespace Tootega.Cockpit.Session
         public void Dispose()
         {
             Stop();
+            _bgOutput.Dispose();
         }
     }
 }

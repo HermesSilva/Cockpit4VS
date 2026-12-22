@@ -35,11 +35,24 @@ const options = {
   },
 };
 
+// The Codex bridge: a standalone Node process, spawned rather than loaded by the page, so it
+// lives in its own folder of the VSIX and not under the virtual host. Same source as the base
+// repo's (shared/codex/).
+/** @type {import('esbuild').BuildOptions} */
+const bridge = {
+  ...options,
+  entryPoints: [path.resolve(here, '..', 'shared', 'codex', 'bridge.ts')],
+  outfile: path.resolve(outDir, '..', 'Codex', 'codex-bridge.js'),
+  format: 'cjs',
+  platform: 'node',
+  target: 'node20',
+  sourcemap: false,
+};
+
 if (watch) {
-  const context = await esbuild.context(options);
-  await context.watch();
+  for (const o of [options, bridge]) await (await esbuild.context(o)).watch();
   console.log('[webview] watching…');
 } else {
-  await esbuild.build(options);
+  await Promise.all([esbuild.build(options), esbuild.build(bridge)]);
   console.log(`[webview] built into ${outDir}`);
 }

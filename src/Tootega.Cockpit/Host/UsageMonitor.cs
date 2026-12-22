@@ -205,6 +205,9 @@ namespace Tootega.Cockpit.Host
         {
             foreach (var entry in _sessions())
             {
+                // These are the Claude account's; a Codex conversation gets its own from its stream.
+                if (entry.Value.Engine() == EngineIds.Codex) continue;
+
                 entry.Value.ApplyLimits(_limits, _limitsSource);
                 _post(HostMessages.Stats(entry.Value.Snapshot()), entry.Key);
             }
