@@ -14,36 +14,36 @@ namespace Tootega.Cockpit.Options
     [ComVisible(true)]
     public class CockpitOptions : DialogPage
     {
-        private const string CatEngine = "Engine";
         private const string CatSession = "Session";
         private const string CatInterface = "Interface";
         private const string CatVoice = "Voice";
         private const string CatAdvanced = "Advanced";
 
-        [Category(CatEngine)]
+        // The agent itself is chosen in the panel, per conversation; here, only where each CLI is.
+        [Category(CatAdvanced)]
         [DisplayName("Claude CLI path")]
         [Description("Path to the Claude Code CLI executable. Leave as 'claude' to use the PATH.")]
         public string ClaudePath { get; set; } = "claude";
 
-        [Category(CatEngine)]
+        [Category(CatAdvanced)]
+        [DisplayName("Codex CLI path")]
+        [Description("Path to the Codex CLI executable. Leave as 'codex' to use the PATH. Codex conversations also need Node.js on the PATH.")]
+        public string CodexPath { get; set; } = "codex";
+
+        [Category(CatAdvanced)]
         [DisplayName("Enable Tootega engine")]
-        [Description("Master switch for the local Tootega Code engine. Off, nothing spawns agent.exe and the engine picker stays hidden.")]
+        [Description("Offer the local Tootega Code engine in the panel's Agent picker. Off, nothing spawns agent.exe.")]
         public bool TootegaEnabled { get; set; } = false;
 
-        [Category(CatEngine)]
+        [Category(CatAdvanced)]
         [DisplayName("Tootega engine path")]
         [Description("Path to the Tootega Code CLI binary (agent.exe).")]
         public string TootegaPath { get; set; } = "agent.exe";
 
-        [Category(CatEngine)]
+        [Category(CatAdvanced)]
         [DisplayName("Tootega server")]
         [Description("Where the TootegaEngine server listens.")]
         public string TootegaServer { get; set; } = "127.0.0.1:8080";
-
-        [Category(CatEngine)]
-        [DisplayName("Engine")]
-        [Description("Which binary backs new sessions: claude or tootega. Ignored while the Tootega engine is disabled.")]
-        public string Engine { get; set; } = "claude";
 
         // What a new conversation starts as. The three below are the working configuration
         // rather than the CLI's own defaults: the largest window, reasoning turned up, and
@@ -64,13 +64,23 @@ namespace Tootega.Cockpit.Options
         public string Effort { get; set; } = "high";
 
         [Category(CatSession)]
+        [DisplayName("Codex model")]
+        [Description("Default model of the Codex conversations. 'default' uses Codex's own (~/.codex/config.toml).")]
+        public string CodexModel { get; set; } = "default";
+
+        [Category(CatSession)]
+        [DisplayName("Codex effort")]
+        [Description("Default reasoning effort of the Codex conversations: default, low, medium, high, xhigh, max or ultra. 'default' uses the model's own; not every model has every level.")]
+        public string CodexEffort { get; set; } = "default";
+
+        [Category(CatSession)]
         [DisplayName("Permission mode")]
         [Description("Permission mode forwarded to the CLI: default, plan, acceptEdits, auto, dontAsk or bypassPermissions.")]
         public string PermissionMode { get; set; } = "bypassPermissions";
 
         [Category(CatSession)]
         [DisplayName("Allow agents")]
-        [Description("Allow the agent to launch subagents (Task) and workflows. Off saves tokens.")]
+        [Description("Allow the agent to launch subagents and workflows, in Claude and Codex conversations. Off saves tokens. A change applies to each conversation on its next message.")]
         public bool AllowAgents { get; set; } = false;
 
         // Off by default on purpose: the CLI dropped these tools for the newer models

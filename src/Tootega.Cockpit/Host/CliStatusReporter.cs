@@ -17,41 +17,40 @@ namespace Tootega.Cockpit.Host
     internal sealed class CliStatusReporter
     {
         private readonly Engines _engines;
-        private string _latestVersion;
 
         public CliStatusReporter(Engines engines)
         {
             _engines = engines ?? throw new ArgumentNullException(nameof(engines));
         }
 
-        /// <summary>The last resolved binary, so callers spawn what was actually found.</summary>
-        public CliDetection Detection { get; private set; }
-
-        public async Task<HostMessage> BuildStatusAsync()
+        public async Task<HostMessage> BuildStatusAsync(string engine)
         {
-            var engine = _engines.Current;
             var detection = await CliDetector.ResolveAsync(_engines.PathFor(engine), engine).ConfigureAwait(false);
-            Detection = detection;
 
-            if (detection.Ok && _latestVersion == null)
-                _latestVersion = await CliVersion.GetLatestAsync().ConfigureAwait(false);
+            // Each agent against its own package. The local engine is published nowhere.
+            var latest = detection.Ok && engine != EngineIds.Tootega
+                ? await CliVersion.GetLatestAsync(engine == EngineIds.Codex
+                    ? CliVersion.CodexPackage
+                    : CliVersion.ClaudePackage).ConfigureAwait(false)
+                : null;
 
-            if (!detection.Ok) Log.Info("cli: not usable (" + detection.Error + ")");
+            if (!detection.Ok) Log.Info(Engines.LabelFor(engine) + ": not usable (" + detection.Error + ")");
 
             return HostMessages.CliStatus(
+                engine,
                 detection.Ok,
                 detection.Version,
                 // The error is only meaningful when it failed; sending it otherwise would
                 // make a healthy status carry a stale message.
                 detection.Ok ? null : detection.Error,
-                _latestVersion,
+                latest,
                 ExtensionVersion());
         }
 
         public async Task<HostMessage> BuildAuthAsync()
         {
             var account = await AuthStatus.FetchAsync(_engines.PathFor(EngineIds.Claude)).ConfigureAwait(false);
-            return HostMessages.Auth(account?.LoggedIn ?? false);
+            return HostMessages.Auth(EngineIds.Claude, account?.LoggedIn ?? false);
         }
 
         private static string ExtensionVersion()

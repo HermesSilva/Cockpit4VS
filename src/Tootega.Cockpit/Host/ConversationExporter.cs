@@ -41,12 +41,13 @@ namespace Tootega.Cockpit.Host
         private const int GenerateTimeoutMs = 180_000;
 
         private readonly EditorBridge _editor;
-        private readonly Func<string> _claudePath;
+        private readonly Func<string, string> _pathFor;
 
-        public ConversationExporter(EditorBridge editor, Func<string> claudePath)
+        /// <param name="pathFor">The executable of an engine.</param>
+        public ConversationExporter(EditorBridge editor, Func<string, string> pathFor)
         {
             _editor = editor ?? throw new ArgumentNullException(nameof(editor));
-            _claudePath = claudePath ?? throw new ArgumentNullException(nameof(claudePath));
+            _pathFor = pathFor ?? throw new ArgumentNullException(nameof(pathFor));
         }
 
         /// <summary>
@@ -54,7 +55,7 @@ namespace Tootega.Cockpit.Host
         /// </summary>
         /// <param name="mode">direct writes the HTML snapshot; ai rewrites it, spending tokens.</param>
         public async Task ExportAsync(string cwd, string markdown, string html, string fileName, string mode,
-                                      string model, string effort)
+                                      string model, string effort, string engine)
         {
             try
             {
@@ -62,7 +63,7 @@ namespace Tootega.Cockpit.Host
 
                 if (string.Equals(mode, "ai", StringComparison.Ordinal))
                 {
-                    var generated = await GenerateAsync(cwd, markdown, model, effort);
+                    var generated = await GenerateAsync(cwd, markdown, model, effort, engine == EngineIds.Codex);
                     if (string.IsNullOrWhiteSpace(generated))
                     {
                         Log.Info("Could not generate the document with AI. The conversation was not exported.");
@@ -122,9 +123,15 @@ namespace Tootega.Cockpit.Host
         /// The prompt goes through stdin, never argv: a long conversation would blow the
         /// Windows command-line limit, and the failure would look like the CLI misbehaving.
         /// </summary>
-        private async Task<string> GenerateAsync(string cwd, string sourceMarkdown, string model, string effort)
+        private async Task<string> GenerateAsync(string cwd, string sourceMarkdown, string model, string effort,
+                                                 bool codex)
         {
-            var args = new System.Collections.Generic.List<string> { "-p", "--output-format", "json" };
+            // On a Codex conversation it is `codex exec -`: same idea, and only the final answer on
+            // stdout.
+            var args = codex
+                ? new System.Collections.Generic.List<string>
+                    { "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only" }
+                : new System.Collections.Generic.List<string> { "-p", "--output-format", "json" };
 
             if (!string.IsNullOrEmpty(model) && model != ModelCatalog.DefaultModelId)
             {
@@ -134,15 +141,17 @@ namespace Tootega.Cockpit.Host
 
             if (!string.IsNullOrEmpty(effort) && effort != ModelCatalog.DefaultModelId)
             {
-                args.Add("--effort");
-                args.Add(effort);
+                args.Add(codex ? "-c" : "--effort");
+                args.Add(codex ? "model_reasoning_effort=" + effort : effort);
             }
+
+            if (codex) args.Add("-");
 
             var prompt = DocumentPrompt + "\n\n--- CONVERSATION RECORD ---\n\n" + sourceMarkdown;
 
             try
             {
-                var info = ProcessLauncher.Build(_claudePath(), args, cwd);
+                var info = ProcessLauncher.Build(_pathFor(codex ? EngineIds.Codex : EngineIds.Claude), args, cwd);
                 info.RedirectStandardInput = true;
 
                 using (var process = Process.Start(info))

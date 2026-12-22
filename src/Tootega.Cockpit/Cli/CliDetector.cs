@@ -98,9 +98,10 @@ namespace Tootega.Cockpit.Cli
             var candidates = new List<string> { configured };
 
             // ~/.local/bin is where the Claude native installer puts things, and it is not
-            // always on the PATH on Windows. Probing it for the Tootega agent would only
-            // report the wrong binary as found.
-            if (engine != EngineIds.Tootega) candidates.AddRange(NativeCandidates());
+            // always on the PATH on Windows. Probing it for another engine would only report
+            // the wrong binary as found.
+            if (engine == EngineIds.Claude) candidates.AddRange(NativeCandidates());
+            else if (engine == EngineIds.Codex) candidates.AddRange(CodexCandidates());
 
             CliDetection last = new CliDetection { Path = configured, Ok = false };
             foreach (var candidate in candidates)
@@ -109,6 +110,22 @@ namespace Tootega.Cockpit.Cli
                 if (candidate != configured && !SafeExists(candidate)) continue;
 
                 var detection = await DetectAsync(candidate).ConfigureAwait(false);
+                if (detection.Ok && engine == EngineIds.Codex)
+                {
+                    // The bridge runs on node. Said here, the banner names what is missing;
+                    // said later, it would be a turn that dies with no explanation.
+                    var node = await DetectAsync(CodexBridge.Node).ConfigureAwait(false);
+                    if (!node.Ok)
+                    {
+                        return new CliDetection
+                        {
+                            Path = candidate,
+                            Ok = false,
+                            Error = "Codex was found, but Node.js was not. Codex conversations need node on the PATH: " + node.Error,
+                        };
+                    }
+                }
+
                 if (detection.Ok)
                 {
                     Log.Debug("resolved engine at " + candidate + " (" + detection.Version + ")");
@@ -145,6 +162,13 @@ namespace Tootega.Cockpit.Cli
             {
                 yield return System.IO.Path.Combine(bin, "claude");
             }
+        }
+
+        /// <summary>Where npm puts a global codex when its folder is not on the IDE's PATH.</summary>
+        private static IEnumerable<string> CodexCandidates()
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (!string.IsNullOrEmpty(appData)) yield return System.IO.Path.Combine(appData, "npm", "codex.cmd");
         }
 
         private static bool SafeExists(string path)

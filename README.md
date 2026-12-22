@@ -5,9 +5,16 @@
 > describe interoperability. This extension talks to the official Claude Code CLI; it does
 > not bundle or redistribute it.
 
-A rich GUI for **Claude Code**, packaged as a native **Visual Studio** extension.
+**Claude Code and Codex inside Visual Studio.**
 
-The interface is **only a presentation and control layer over the Claude Code CLI**. All
+Choose the agent per conversation. Codex needs Node.js on PATH and the Codex CLI
+(`npm install -g @openai/codex`). Sign in with `codex login`. Account & Usage shows
+your ChatGPT plan and limits. Hover over a model’s context size to compare the default
+and maximum usable windows when available. The bar tracks the active window, while
+cache reads accumulate across calls. Follow Claude Code background commands in
+the *Cockpit: Background* pane of the Output window.
+
+The interface is a **presentation and control layer over the selected CLI**. All
 orchestration — the agent loop, tools, subagents, todos, context, cache, compaction,
 permissions, MCP, hooks and skills — **lives in the CLI**. The extension renders the event
 stream the CLI emits and implements the client side of its interactive protocols. It never
@@ -142,7 +149,8 @@ inline SVG QR codes, so they never touch disk.
 
 `Tools > Options > Tootega Cockpit`, grouped as:
 
-- **Engine** — CLI path, engine selection, and the optional local Tootega engine.
+- **Advanced** also holds the CLI paths (Claude, Codex) and the optional local Tootega engine. The
+  agent itself, Claude Code or Codex, is chosen per conversation in the panel's **Agent** picker.
 - **Session** — model (default `claude-opus-5-5`, natively 1M), effort, permission mode,
   agents, task tools, auto-resume, auto-save before read/write. The permission mode is
   always passed to the CLI, `default` included: since CLI 2.1.285 a `-p` session with no

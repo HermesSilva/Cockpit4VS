@@ -201,12 +201,51 @@ namespace Tootega.Cockpit.Cli
         }
 
         /// <summary>
+        /// Arguments for the Codex bridge (`node codex-bridge.js …`).
+        ///
+        /// The bridge takes the settings in the Cockpit's own terms (the permission mode as the
+        /// dropdown names it) and maps them itself, so both hosts behave the same. Codex has no
+        /// listing levels for a skill, only on and off: the ones between are not sent.
+        /// </summary>
+        public static List<string> ForCodex(CliOptions options, string promptFile)
+        {
+            var args = new List<string>
+            {
+                options.BridgePath,
+                "--codex", options.ExecutablePath,
+                "--cwd", options.Cwd,
+            };
+
+            void Add(string flag, string value)
+            {
+                if (string.IsNullOrWhiteSpace(value)) return;
+                args.Add(flag);
+                args.Add(value);
+            }
+
+            Add("--mode", options.PermissionMode);
+            Add("--model", options.Model);
+            Add("--effort", options.Effort);
+            Add("--resume", options.ResumeSessionId);
+            Add("--transcript-dir", options.TranscriptDir);
+            if (options.DisallowedTools == null || options.DisallowedTools.Count == 0) args.Add("--agents");
+            Add("--skills-off", string.Join(",", (options.SkillOverrides ?? new Dictionary<string, string>())
+                .Where(kv => kv.Value == "off").Select(kv => kv.Key)));
+            Add("--instructions-file", promptFile);
+
+            return args;
+        }
+
+        /// <summary>
         /// Environment variables the engine process gets on top of the inherited ones. Kept
         /// here, next to the arguments, for the same reason: it is part of the contract with
         /// the binary and a test is the only place a mistake in it would show.
         /// </summary>
         public static Dictionary<string, string> Environment(CliOptions options)
         {
+            // None of the Claude variables below mean anything to Codex.
+            if (options.Engine == EngineIds.Codex) return new Dictionary<string, string>(StringComparer.Ordinal);
+
             var env = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 // Thinking stays off. This is the pair of alwaysThinkingEnabled:false in the
@@ -232,6 +271,7 @@ namespace Tootega.Cockpit.Cli
 
         public static List<string> For(CliOptions options, string promptFile = null, string settingsFile = null)
         {
+            if (options.Engine == EngineIds.Codex) return ForCodex(options, promptFile);
             return options.Engine == EngineIds.Tootega
                 ? ForTootega(options)
                 : ForClaude(options, promptFile, settingsFile);

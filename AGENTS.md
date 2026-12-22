@@ -1,8 +1,8 @@
-# CLAUDE.md — Cockpit for Visual Studio
+# AGENTS.md — Cockpit for Visual Studio
 
 > Directives for anyone (human or agent) working in this repository.
 > This project is a **conversion** of `D:\Tootega\Source\Cockpit` (the VS Code extension)
-> to a native **Visual Studio 2026** extension. Read that repo's `CLAUDE.md` for the
+> to a native **Visual Studio 2026** extension. Read that repo's `AGENTS.md` for the
 > product rationale; this file covers only what the conversion changes.
 
 ---
@@ -45,6 +45,15 @@ asks (`AskUserQuestion`) are content, and they follow the language the user is w
 question language* means "follow the conversation" rather than "English". Reading English-only
 as "force `en` on the agent" is a mistake this repo has already made once: it produced English
 questions for someone typing Portuguese.
+
+### Agents
+
+Conversations run on Claude Code or Codex, chosen per tab in the panel's Agent picker (never in
+the options). The rules are the base repo's; read "Several agents, one protocol" in its
+`AGENTS.md`. What is specific here: `shared/codex/` is built by `webview/esbuild.mjs` into
+`Codex/codex-bridge.js` and runs on the user's `node`, since Visual Studio has none to lend;
+`CliDetector` checks for it. `Host/CodexBroker.cs` feeds the panels. Keep `shared/codex/`
+byte-identical to the base.
 
 ## 3. The two bridges
 

@@ -31,6 +31,10 @@ namespace Tootega.Cockpit.Session
         public string Permission { get; set; }
         public bool AllowAgents { get; set; }
         public bool EnableTodoTools { get; set; }
+
+        /// <summary>Defaults of the Codex conversations: a Claude model means nothing there.</summary>
+        public string CodexModel { get; set; }
+        public string CodexEffort { get; set; }
     }
 
     /// <summary>
@@ -68,6 +72,8 @@ namespace Tootega.Cockpit.Session
         public Func<string> Cwd { get; set; }
         public Func<string> Engine { get; set; }
         public Func<string> EngineServer { get; set; }
+        /// <summary>Codex conversations: where the bridge keeps this folder's transcripts.</summary>
+        public Func<string> CodexTranscriptDir { get; set; }
         public Func<SessionDefaults> Settings { get; set; }
 
         /// <summary>Short language code for AskUserQuestion.</summary>
@@ -92,5 +98,8 @@ namespace Tootega.Cockpit.Session
         /// measurement, so an options change applies to running windows. Null = guard off.
         /// </summary>
         public Func<GuardConfig> ContextGuard { get; set; }
+
+        /// <summary>Live output of background commands (run_in_background). Null = not shown anywhere.</summary>
+        public IBgOutputSink BgOutput { get; set; }
     }
 }

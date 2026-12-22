@@ -92,6 +92,8 @@ namespace Tootega.Cockpit
 
             if (Options.TitleBarButton) TitleBarButton.Install(this);
             else TitleBarButton.Uninstall();
+
+            _host?.OnOptionsApplied();
         }
 
         /// <summary>

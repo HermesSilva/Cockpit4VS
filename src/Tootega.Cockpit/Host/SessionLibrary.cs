@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Tootega.Cockpit.Cli;
 using Tootega.Cockpit.Protocol;
 using Tootega.Cockpit.Session;
 using Tootega.Cockpit.Util;
@@ -24,18 +25,36 @@ namespace Tootega.Cockpit.Host
         private const string TitlesKey = "sessionTitles";
 
         private readonly SessionStore _store;
+        /// <summary>The Codex conversations: same transcript shape, in the bridge's own folder.</summary>
+        private readonly SessionStore _codex;
         private readonly StateStore _state;
 
-        public SessionLibrary(SessionStore store, StateStore state)
+        public SessionLibrary(SessionStore store, SessionStore codex, StateStore state)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _codex = codex ?? throw new ArgumentNullException(nameof(codex));
             _state = state ?? throw new ArgumentNullException(nameof(state));
         }
 
-        /// <summary>The folder's conversations, with any user rename applied.</summary>
+        /// <summary>The agent that owns a saved conversation. No agent can resume another's.</summary>
+        public string EngineOf(string cwd, string sessionId) =>
+            _codex.Exists(cwd, sessionId) ? EngineIds.Codex : EngineIds.Claude;
+
+        /// <summary>Where the bridge writes the Codex conversations of a folder.</summary>
+        public string CodexDirectory(string cwd) => _codex.ProjectDirectory(cwd);
+
+        /// <summary>
+        /// The folder's conversations, both agents' in one list, each marked with its own, with
+        /// any user rename applied.
+        /// </summary>
         public IReadOnlyList<SessionInfo> List(string cwd)
         {
-            var sessions = _store.ListSessions(cwd);
+            var codex = _codex.ListSessions(cwd);
+            foreach (var session in codex) session.Engine = EngineIds.Codex;
+
+            var sessions = _store.ListSessions(cwd).Concat(codex)
+                .OrderByDescending(s => s.UpdatedAt, StringComparer.Ordinal)
+                .ToList();
             var titles = Titles();
             if (titles.Count == 0) return sessions;
 
@@ -47,11 +66,20 @@ namespace Tootega.Cockpit.Host
             return sessions;
         }
 
-        public string LatestSessionId(string cwd) => _store.LatestSessionId(cwd);
+        /// <summary>The most recent conversation of either agent.</summary>
+        public string LatestSessionId(string cwd)
+        {
+            var claude = _store.LatestSession(cwd);
+            var codex = _codex.LatestSession(cwd);
+            return codex.Id != null && codex.At > claude.At ? codex.Id : claude.Id;
+        }
+
+        private SessionStore StoreOf(string cwd, string sessionId) =>
+            _codex.Exists(cwd, sessionId) ? _codex : _store;
 
         public IReadOnlyList<HistoryItem> Transcript(string cwd, string sessionId)
         {
-            return _store.LoadTranscript(cwd, sessionId);
+            return StoreOf(cwd, sessionId).LoadTranscript(cwd, sessionId);
         }
 
         public string TitleOf(string cwd, string sessionId)
@@ -82,9 +110,13 @@ namespace Tootega.Cockpit.Host
             _state.Set(TitlesKey, titles);
         }
 
+        /// <summary>Every Codex conversation of a folder, not just the ones the list shows.</summary>
+        public List<string> CodexIds(string cwd) =>
+            _codex.ListSessions(cwd, int.MaxValue).Select(s => s.Id).ToList();
+
         public bool Delete(string cwd, string sessionId)
         {
-            var deleted = _store.DeleteSession(cwd, sessionId);
+            var deleted = StoreOf(cwd, sessionId).DeleteSession(cwd, sessionId);
             if (!deleted) return false;
 
             var titles = Titles();
@@ -102,7 +134,7 @@ namespace Tootega.Cockpit.Host
         {
             var ids = List(cwd).Select(s => s.Id).ToList();
 
-            var removed = _store.DeleteAllSessions(cwd);
+            var removed = _store.DeleteAllSessions(cwd) + _codex.DeleteAllSessions(cwd);
 
             var titles = Titles();
             var changed = false;
@@ -121,7 +153,7 @@ namespace Tootega.Cockpit.Host
         public bool Rewind(string cwd, string sessionId, string uuid)
         {
             if (string.IsNullOrEmpty(sessionId) || string.IsNullOrEmpty(uuid)) return false;
-            return _store.TruncateTranscriptAt(cwd, sessionId, uuid);
+            return StoreOf(cwd, sessionId).TruncateTranscriptAt(cwd, sessionId, uuid);
         }
 
         private Dictionary<string, string> Titles()

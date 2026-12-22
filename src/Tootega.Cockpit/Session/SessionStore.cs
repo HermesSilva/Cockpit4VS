@@ -156,7 +156,10 @@ namespace Tootega.Cockpit.Session
         }
 
         /// <summary>Id of the most recent session by mtime, without reading any content.</summary>
-        public string LatestSessionId(string cwd)
+        public string LatestSessionId(string cwd) => LatestSession(cwd).Id;
+
+        /// <summary>The most recent session and when it was last written; a null id when there is none.</summary>
+        public (string Id, DateTime At) LatestSession(string cwd)
         {
             string best = null;
             var bestTime = DateTime.MinValue;
@@ -176,8 +179,11 @@ namespace Tootega.Cockpit.Session
                 }
             }
 
-            return best;
+            return (best, bestTime);
         }
+
+        public bool Exists(string cwd, string sessionId) =>
+            !string.IsNullOrEmpty(sessionId) && File.Exists(TranscriptPath(cwd, sessionId));
 
         /// <summary>Deletes a session's transcript. Irreversible.</summary>
         public bool DeleteSession(string cwd, string sessionId)
@@ -222,6 +228,10 @@ namespace Tootega.Cockpit.Session
         /// Written atomically (temp file plus replace) because a half-written transcript is
         /// worse than no rewind at all — the CLI would resume from a truncated line.
         /// Irreversible.
+        ///
+        /// A Codex transcript is only a copy: the conversation Codex resumes is its own. The cut
+        /// leaves a codex_rewind line naming the turn, and the bridge drops it from Codex on the
+        /// next resume.
         /// </summary>
         public bool TruncateTranscriptAt(string cwd, string sessionId, string uuid)
         {
@@ -237,12 +247,19 @@ namespace Tootega.Cockpit.Session
             }
 
             var cut = -1;
+            string turnId = null;
+            // First line of each Codex turn: a message steered into a running turn goes with all
+            // of it.
+            var turnStart = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < lines.Length; i++)
             {
                 if (string.IsNullOrWhiteSpace(lines[i])) continue;
-                if (ReadUuid(lines[i]) == uuid)
+                var ids = ReadIds(lines[i]);
+                if (ids.Turn != null && !turnStart.ContainsKey(ids.Turn)) turnStart[ids.Turn] = i;
+                if (ids.Uuid == uuid)
                 {
-                    cut = i;
+                    turnId = ids.Turn;
+                    cut = turnId != null ? turnStart[turnId] : i;
                     break;
                 }
             }
@@ -250,6 +267,15 @@ namespace Tootega.Cockpit.Session
             if (cut < 0) return false;
 
             var kept = string.Join("\n", lines.Take(cut)).TrimEnd('\n') + "\n";
+            if (turnId != null)
+            {
+                kept += Json.Serialize(new Dictionary<string, object>
+                {
+                    ["type"] = "system",
+                    ["subtype"] = "codex_rewind",
+                    ["codexTurnId"] = turnId,
+                }) + "\n";
+            }
             try
             {
                 var temp = path + ".tmp";
@@ -267,21 +293,21 @@ namespace Tootega.Cockpit.Session
             }
         }
 
-        private static string ReadUuid(string line)
+        /// <summary>A line's uuid and, on a user line the Codex bridge wrote, its turn.</summary>
+        private static (string Uuid, string Turn) ReadIds(string line)
         {
             try
             {
                 using (var document = JsonDocument.Parse(line))
                 {
-                    return document.RootElement.TryGetProperty("uuid", out var uuid) &&
-                           uuid.ValueKind == JsonValueKind.String
-                        ? uuid.GetString()
-                        : null;
+                    var root = document.RootElement;
+                    return (ReadString(root, "uuid"),
+                            ReadString(root, "type") == "user" ? ReadString(root, "codexTurnId") : null);
                 }
             }
             catch (JsonException)
             {
-                return null;
+                return (null, null);
             }
         }
 

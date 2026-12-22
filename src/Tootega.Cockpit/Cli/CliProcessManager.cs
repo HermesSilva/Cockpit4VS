@@ -115,7 +115,12 @@ namespace Tootega.Cockpit.Cli
             string promptFile = null;
             string settingsFile = null;
 
-            if (_options.Engine != EngineIds.Tootega)
+            if (_options.Engine == EngineIds.Codex)
+            {
+                // Always by file: the bridge has no inline form of it.
+                promptFile = WriteTempFile("prompt", CliArguments.AppendedSystemPrompt(_options));
+            }
+            else if (_options.Engine != EngineIds.Tootega)
             {
                 var appended = CliArguments.AppendedSystemPrompt(_options);
                 // Only free text typed by the user needs the file route; the language rule
@@ -151,15 +156,16 @@ namespace Tootega.Cockpit.Cli
             // The exact command line, always — not behind the debug flag. "CLI exited (1)"
             // on its own says nothing: not which binary, which arguments, which directory,
             // nor what it printed before dying. Reproducing a failure by hand needs all four.
+            var executable = _options.Engine == EngineIds.Codex ? CodexBridge.Node : _options.ExecutablePath;
             Log.Info("spawn [" + (_options.Engine ?? EngineIds.Claude) + "] " +
-                     _options.ExecutablePath + " " + string.Join(" ", args));
+                     executable + " " + string.Join(" ", args));
             Log.Info("  cwd=" + _options.Cwd);
 
             lock (_lastStderr) _lastStderr.Clear();
 
             try
             {
-                var info = ProcessLauncher.Build(_options.ExecutablePath, args, _options.Cwd);
+                var info = ProcessLauncher.Build(executable, args, _options.Cwd);
 
                 foreach (var kv in CliArguments.Environment(_options))
                     info.EnvironmentVariables[kv.Key] = kv.Value;

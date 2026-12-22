@@ -259,6 +259,7 @@ namespace Tootega.Cockpit.Host
                     Status = _meta.TryGetValue(id, out var m) ? m.Status : "idle",
                     SessionId = _sessions[id].SessionId ?? _sessions[id].ResumeId,
                     Cwd = Cwd(id),
+                    Engine = _sessions[id].Engine(),
                 })
                 .ToList();
         }
