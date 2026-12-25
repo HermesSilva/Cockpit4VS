@@ -38,8 +38,8 @@ same timeline, the same approvals, the same meters, whoever is answering.
 
 No lock-in, no proxy, no extra subscription: the Cockpit uses the plans you already pay for.
 
-Each agent is exactly as capable as its own CLI. What one of them does not offer — Remote Control
-outside Claude Code, account limits on Copilot — is hidden for that conversation instead of faked.
+Each agent is exactly as capable as its own CLI. What one of them does not offer — such as Remote
+Control outside Claude Code — is hidden for that conversation instead of faked.
 
 ### Setting up an agent
 
@@ -58,6 +58,10 @@ Account & Usage shows the plan and the limits of the conversation's own account.
 model's context size to compare the default and maximum usable windows when available. The bar
 tracks the active window, while cache reads accumulate across calls. Follow Claude Code
 background commands in the *Cockpit: Background* pane of the Output window.
+
+For Copilot, Account & Usage shows available plan quotas and request counts over the billing
+period. The Hub also checks project and user skills against supported agents' limits and can,
+with your permission, open a new conversation with the active agent to fix problems.
 
 The interface is a **presentation and control layer over the selected CLI**. All
 orchestration — the agent loop, tools, subagents, todos, context, cache, compaction,

@@ -9,6 +9,14 @@ of builds it took to get there.
 
 ## Unreleased
 
+## 1.0.83 — 2026-12-25
+
+- **Added:** the Hub checks project and user skills against the limits of the supported agents
+  and offers to open a new conversation with the active agent to fix any problems, with your
+  permission.
+- **Added:** Account & Usage shows GitHub Copilot's available plan quotas, request counts and
+  reset dates.
+
 ## 1.0.82 — 2026-12-25
 
 - **Added:** four agents, one cockpit — Google's **Antigravity** (`agy`) and **GitHub Copilot**

@@ -162,6 +162,32 @@ namespace Tootega.Cockpit.Tests
             Assert.Equal(3.5, scoped.GetProperty("usd").GetDouble(), 6);
         }
 
+        [Fact]
+        public void PlanBucket_SerializesItsKindAndCount()
+        {
+            var data = new UsageData
+            {
+                Buckets = new UsageBuckets
+                {
+                    Plan = new List<PlanBucket>
+                    {
+                        new PlanBucket { Kind = "premium_interactions", UsedPct = 0.25, Used = 375, Limit = 1500, ResetsAt = "2027-01-01T00:00:00Z" },
+                    },
+                },
+                Source = "api",
+                GeneratedAt = "2026-12-25T00:00:00Z",
+            };
+
+            var plan = Parse(HostMessages.UsageData(data).ToJson())
+                .GetProperty("data").GetProperty("buckets").GetProperty("plan")[0];
+
+            Assert.Equal("premium_interactions", plan.GetProperty("kind").GetString());
+            Assert.Equal(0.25, plan.GetProperty("usedPct").GetDouble(), 6);
+            Assert.Equal(375, plan.GetProperty("used").GetDouble(), 6);
+            Assert.Equal(1500, plan.GetProperty("limit").GetDouble(), 6);
+            Assert.Equal("2027-01-01T00:00:00Z", plan.GetProperty("resetsAt").GetString());
+        }
+
         // --- Webview -> host ---
 
         [Fact]

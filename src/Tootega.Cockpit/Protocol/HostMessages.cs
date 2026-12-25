@@ -49,8 +49,10 @@ namespace Tootega.Cockpit.Protocol
                 ("sessionId", sessionId), ("model", model), ("cwd", cwd), ("mode", mode),
                 ("tools", tools), ("mcpServers", mcpServers), ("slashCommands", slashCommands));
 
-        public static HostMessage Sessions(IReadOnlyList<SessionInfo> sessions, string cwd, string migration = null, string migrationCwd = null) =>
-            new HostMessage("sessions", ("sessions", sessions), ("cwd", cwd), ("migration", migration), ("migrationCwd", migrationCwd));
+        public static HostMessage Sessions(IReadOnlyList<SessionInfo> sessions, string cwd, string migration = null, string migrationCwd = null,
+                                           IReadOnlyList<SkillIssue> skillIssues = null) =>
+            new HostMessage("sessions", ("sessions", sessions), ("cwd", cwd), ("migration", migration), ("migrationCwd", migrationCwd),
+                ("skillIssues", skillIssues));
 
         public static HostMessage OpenSessions() =>
             new HostMessage("openSessions");
@@ -227,6 +229,13 @@ namespace Tootega.Cockpit.Protocol
         /// <summary>Restores the draft after a renderer reload or crash.</summary>
         public static HostMessage DraftRestore(string text) =>
             new HostMessage("draftRestore", ("text", text));
+
+        /// <summary>
+        /// A request the host wrote and the user allowed (fixing the skills): the conversation's
+        /// own window sends it as if it had been typed.
+        /// </summary>
+        public static HostMessage SubmitPrompt(string text) =>
+            new HostMessage("submitPrompt", ("text", text));
 
         // --- Voice dictation ---
 

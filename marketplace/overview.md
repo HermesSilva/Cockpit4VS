@@ -49,9 +49,12 @@ same timeline, the same approvals, the same meters, whoever is answering.
 
 No lock-in, no proxy, no extra subscription: the Cockpit uses the plans you already pay for.
 
-Each agent is exactly as capable as its own CLI. What one of them does not offer — Remote Control
-outside Claude Code, account limits on Copilot — is hidden for that conversation instead of faked.
+Each agent is exactly as capable as its own CLI. What one of them does not offer — such as Remote
+Control outside Claude Code — is hidden for that conversation instead of faked. Account & Usage
+shows Copilot's available plan quotas and request counts over the billing period.
 
+The Hub checks project and user skills against supported agents' limits and can, with your
+permission, open a new conversation with the active agent to fix problems.
 
 ## A conversation you can actually follow
 

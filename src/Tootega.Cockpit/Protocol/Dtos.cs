@@ -328,6 +328,17 @@ namespace Tootega.Cockpit.Protocol
         public string Label { get; set; }
     }
 
+    /// <summary>
+    /// A quota the plan counts in requests over its billing period (GitHub Copilot's monthly
+    /// credits). Kind is the quota's id at the vendor; the panel names it.
+    /// </summary>
+    internal sealed class PlanBucket : UsageBucket
+    {
+        public string Kind { get; set; }
+        public double? Used { get; set; }
+        public double? Limit { get; set; }
+    }
+
     internal sealed class UsageBuckets
     {
         /// <summary>The current session window.</summary>
@@ -336,6 +347,8 @@ namespace Tootega.Cockpit.Protocol
         public UsageBucket SevenDay { get; set; }
         /// <summary>Per-model weekly windows, labelled by the server.</summary>
         public List<ScopedBucket> WeeklyScoped { get; set; }
+        /// <summary>Quotas counted over the plan's billing period, for an agent with no such windows.</summary>
+        public List<PlanBucket> Plan { get; set; }
     }
 
     /// <summary>A slice of the usage breakdown, per model or per source.</summary>
@@ -569,6 +582,22 @@ namespace Tootega.Cockpit.Protocol
         public string Model { get; set; }
         /// <summary>The agent that owns the conversation. Absent means claude.</summary>
         public string Engine { get; set; }
+    }
+
+    /// <summary>
+    /// What a SKILL.md on disk breaks: the strictest limit one of the supported agents enforces.
+    /// <see cref="Rule"/> is one of the SkillRule values of shared/protocol.ts.
+    /// </summary>
+    internal sealed class SkillIssue
+    {
+        /// <summary>The folder's name.</summary>
+        public string Skill { get; set; }
+        /// <summary>The SKILL.md, absolute.</summary>
+        public string File { get; set; }
+        public string Rule { get; set; }
+        /// <summary>What was measured, when the rule is a limit.</summary>
+        public int? Value { get; set; }
+        public int? Limit { get; set; }
     }
 
     /// <summary>A parallel tab: what the host keeps about each conversation.</summary>
