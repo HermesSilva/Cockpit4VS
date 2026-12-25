@@ -42,6 +42,7 @@ namespace Tootega.Cockpit
         internal static CockpitPackage Instance { get; private set; }
 
         private Host.CockpitHostService _host;
+        private EnvDTE.SolutionEvents _solutionEvents;
 
         /// <summary>The orchestration layer. Null until the package has initialized.</summary>
         internal Host.CockpitHostService Host => _host;
@@ -72,6 +73,13 @@ namespace Tootega.Cockpit
             // Resolved once here, on the UI thread, because every session afterwards reads the
             // cached value from a CLI reader thread.
             _host.Editor.RefreshWorkspace();
+            var dte = await GetServiceAsync(typeof(Microsoft.VisualStudio.Shell.Interop.SDTE)) as EnvDTE.DTE;
+            _solutionEvents = dte?.Events.SolutionEvents;
+            if (_solutionEvents != null)
+            {
+                _solutionEvents.Opened += RefreshHubFolder;
+                _solutionEvents.AfterClosing += RefreshHubFolder;
+            }
 
             await CockpitCommands.InitializeAsync(this, cancellationToken);
 
@@ -85,6 +93,13 @@ namespace Tootega.Cockpit
         }
 
         internal CockpitOptions Options => (CockpitOptions)GetDialogPage(typeof(CockpitOptions));
+
+        private void RefreshHubFolder()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            _host.Editor.RefreshWorkspace();
+            if (_host.Tabs.ActiveTab != null) _host.SendSessions();
+        }
 
         private void OnOptionsApplied(object sender, EventArgs e)
         {
