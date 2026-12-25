@@ -139,6 +139,7 @@ namespace Tootega.Cockpit.Protocol
 
         // Sessions
         public const string MigrateInstructions = "migrateInstructions";
+        public const string FixSkills = "fixSkills";
         public const string ListSessions = "listSessions";
         public const string ResumeSession = "resumeSession";
         public const string ReloadSession = "reloadSession";

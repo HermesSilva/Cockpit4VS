@@ -64,6 +64,7 @@ namespace Tootega.Cockpit.Host
             public UsageBucket FiveHour { get; set; }
             public UsageBucket SevenDay { get; set; }
             public List<ScopedBucket> WeeklyScoped { get; set; }
+            public List<PlanBucket> PlanBuckets { get; set; }
             public string Error { get; set; }
         }
 
@@ -146,7 +147,7 @@ namespace Tootega.Cockpit.Host
         {
             var answer = await AskAsync<UsageAnswer>(cwd, "usage").ConfigureAwait(false)
                          ?? new UsageAnswer { Error = _engine };
-            var live = answer.FiveHour != null || answer.SevenDay != null;
+            var live = answer.FiveHour != null || answer.SevenDay != null || answer.PlanBuckets?.Count > 0;
 
             _post(HostMessages.UsageData(new UsageData
             {
@@ -163,6 +164,7 @@ namespace Tootega.Cockpit.Host
                     FiveHour = answer.FiveHour,
                     SevenDay = answer.SevenDay,
                     WeeklyScoped = answer.WeeklyScoped,
+                    Plan = answer.PlanBuckets,
                 },
                 Source = live ? "api" : "estimate",
                 SourceError = live ? null : answer.Error,

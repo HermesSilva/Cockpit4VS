@@ -4491,6 +4491,8 @@ body {
 }
 .hub-migration-actions button:last-child { background: transparent; color: inherit; }
 .hub-migration-actions button:hover { text-decoration: underline; }
+.hub-migration-actions button:disabled { opacity: .5; cursor: default; text-decoration: none; }
+.hub-skillcheck ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 .hub-head {
   display: flex;
   align-items: center;

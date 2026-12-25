@@ -401,7 +401,41 @@ namespace Tootega.Cockpit.Host
             var tab = tabId != null && _tabs.Has(tabId) ? tabId : _tabs.EnsureActiveTab();
             var cwd = _tabs.Cwd(tab);
             var root = MigrationRoot(cwd);
-            Post(HostMessages.Sessions(_library.List(cwd), cwd, migration ?? InstructionMigration.Inspect(root), root), tab);
+            Post(HostMessages.Sessions(_library.List(cwd), cwd, migration ?? InstructionMigration.Inspect(root), root,
+                                       SkillValidation.Inspect(cwd)), tab);
+        }
+
+        // A request the host wrote for a tab it has just opened, handed to the tab's own window
+        // when it mounts.
+        private readonly Dictionary<string, string> _pendingPrompts = new Dictionary<string, string>();
+
+        /// <summary>
+        /// The user allowed it in the hub: a new conversation with the active tab's agent — the
+        /// one the hub named when it asked — opened on the request to fix the skills. Measured
+        /// again here, so the agent is told what is on disk now and not what the hub last showed.
+        /// </summary>
+        internal void FixSkills(string cwd)
+        {
+            var issues = SkillValidation.Inspect(cwd);
+            if (issues.Count == 0)
+            {
+                SendSessions();
+                return;
+            }
+
+            var engine = _tabs.Active().Engine();
+            var tabId = _tabs.CreateTab(cwd);
+            _tabs.SessionFor(tabId).SetEngine(engine);
+            _tabs.SetTitle(tabId, "Fix skills");
+            _pendingPrompts[tabId] = SkillValidation.FixPrompt(issues);
+            ShowConversation(tabId);
+        }
+
+        internal string TakePendingPrompt(string tabId)
+        {
+            if (tabId == null || !_pendingPrompts.TryGetValue(tabId, out var prompt)) return null;
+            _pendingPrompts.Remove(tabId);
+            return prompt;
         }
 
         // A new solution must not move an existing conversation to a different folder.

@@ -168,6 +168,11 @@ namespace Tootega.Cockpit.Host
                     else _host.SendSessions(tabId);
                     return;
 
+                case WebviewMessageKinds.FixSkills:
+                    // Only the hub asks this, and only for the folder its list is showing.
+                    if (origin == null) _host.FixSkills(cwd);
+                    return;
+
                 case WebviewMessageKinds.ListSessions:
                     _host.SendSessions(tabId);
                     return;
@@ -478,6 +483,10 @@ namespace Tootega.Cockpit.Host
             // tab with no session yet only when its OWN window mounted (it has nothing to lose);
             // a hub mount would wipe a first prompt that window is already showing.
             _host.ReplayTab(tabId, force: true, announceEmpty: fromOwnWindow);
+
+            // After "loaded, empty", or the loader would replace the prompt it is about to show.
+            var prompt = fromOwnWindow ? _host.TakePendingPrompt(tabId) : null;
+            if (prompt != null) _host.Post(HostMessages.SubmitPrompt(prompt), tabId);
 
             var draft = _host.Tabs.Draft(tabId);
             if (!string.IsNullOrEmpty(draft)) _host.Post(HostMessages.DraftRestore(draft), tabId);
