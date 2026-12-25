@@ -1,13 +1,7 @@
 # Tootega Cockpit for Claude Code
 
-**Claude Code and Codex inside Visual Studio.**
-
-Choose the agent per conversation. Codex needs Node.js on PATH and the Codex CLI
-(`npm install -g @openai/codex`). Sign in with `codex login`. Account & Usage shows
-your ChatGPT plan and limits. Hover over a model’s context size to compare the default
-and maximum usable windows when available. The bar tracks the active window, while
-cache reads accumulate across calls. Follow Claude Code background commands in
-the *Cockpit: Background* pane of the Output window.
+**Four coding agents, one cockpit — inside Visual Studio.**
+**Claude Code · OpenAI Codex · Google Antigravity · GitHub Copilot**, side by side.
 
 The selected CLI handles the agent
 loop, the tools, the subagents, the context, the cache, the permissions, MCP, hooks and
@@ -18,12 +12,46 @@ a presentation and control layer over the CLI, native to the IDE you already wor
 
 *A real turn, recorded from the Cockpit's own interface: the agent finds a bug, plans the fix, asks before editing, runs the tests and reports.*
 
-> **Unofficial.** Not affiliated with, endorsed by, or sponsored by Anthropic. "Claude",
-> "Claude Code" and "Anthropic" are trademarks of Anthropic, PBC, used here only to describe
-> interoperability. This extension talks to the official Claude Code CLI; it does not bundle
-> or redistribute it.
+> **Unofficial.** Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google or
+> GitHub. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; "Codex" of OpenAI;
+> "Antigravity" and "Gemini" of Google LLC; "GitHub Copilot" of GitHub, Inc. — all used here only
+> to describe interoperability. This extension talks to each vendor's official CLI; it does not
+> bundle or redistribute any of them, and it never touches their credentials.
 
 ---
+
+## Four agents, one cockpit
+
+Stop switching windows, terminals and habits every time you switch models. Pick the agent **per
+conversation**, in the **Agent** picker, and run them **side by side** on the same solution — the
+same timeline, the same approvals, the same meters, whoever is answering.
+
+| Agent | Runs on | You sign in with | What you get |
+|---|---|---|---|
+| **Claude Code** | Anthropic's `claude` CLI | your Claude account or API key | the full experience, including cache keep-alive, Remote Control and the context guard |
+| **Codex** | OpenAI's `codex` CLI | your ChatGPT account or API key | GPT models, your ChatGPT plan and its 5-hour and weekly limits |
+| **Antigravity** | Google's `agy` CLI | your Google account | Gemini models with thinking levels, your Google AI plan and its 5-hour and weekly limits |
+| **GitHub Copilot** | GitHub's `copilot` CLI | your GitHub account | the models of your Copilot plan, each with the multiplier it costs |
+
+**The same cockpit for all four:**
+
+- **One timeline** — streaming answers, thinking, and a card per tool call, whatever the agent.
+- **One way to stay in control** — approve, deny or always allow; **plan mode** with a plan you
+  review before anything runs; the agent's questions as real controls.
+- **One set of meters** — context window, tokens per turn, and each account's own plan and limits
+  where the agent publishes them.
+- **One list of conversations** — every saved context in the Hub, each card tagged with the agent
+  that wrote it. Open one and the window goes to that agent.
+- **Compare for real** — the same prompt, on the same code, in two windows, with two different
+  agents. The Cockpit tells you what each one read, ran and spent.
+- **Your accounts stay yours** — each agent signs in through its own official CLI. The Cockpit
+  drives the CLI; it never sees a password or a token.
+
+No lock-in, no proxy, no extra subscription: the Cockpit uses the plans you already pay for.
+
+Each agent is exactly as capable as its own CLI. What one of them does not offer — Remote Control
+outside Claude Code, account limits on Copilot — is hidden for that conversation instead of faked.
+
 
 ## A conversation you can actually follow
 
@@ -70,7 +98,7 @@ A live context window with the tokens left in it, cache life with a warning befo
 expires, cost per session, turns, compactions, and cache hit rates. No guessing how much
 room is left before compaction, and no surprise at the end of the month.
 
-When the window passes **80%**, the **context guard** steps in — even in the middle of a turn. It
+On Claude Code, when the window passes **80%**, the **context guard** steps in — even in the middle of a turn. It
 asks Claude to save what it needs to resume, following your repository's directives, and to
 confirm with a line whose format and value the Cockpit dictates. Only that exact confirmation
 unlocks the compaction, and the paused task picks up where it left off. If anything is off, it
@@ -114,9 +142,16 @@ the credential vault are rendered as inline SVG QR codes, so they never touch di
 
 ## Getting started
 
-1. Install the [Claude Code CLI](https://www.anthropic.com/claude-code).
-2. Sign in once — `claude` then `/login`, or
-   **Extensions ▸ Tootega Cockpit ▸ Sign in to Claude (CLI)**.
+1. Install the CLI of the agent you want — one is enough to start:
+
+   | Agent | Install | Sign in |
+   |---|---|---|
+   | Claude Code | [Anthropic's installer](https://www.anthropic.com/claude-code) | `claude`, then `/login` |
+   | Codex | `npm install -g @openai/codex` (0.179.0 or later) | `codex login` |
+   | Antigravity | Google's installer (1.6.4 or later) | `agy login` |
+   | GitHub Copilot | `npm install -g @github/copilot` (1.0.129 or later) | `copilot login` |
+
+2. Sign in once with that CLI, or use **Sign in** in the Cockpit Hub.
 3. Open the Cockpit: the button in the title bar, `Ctrl+Alt+C`, or
    **Extensions ▸ Tootega Cockpit ▸ Open Cockpit**.
 4. Point it at a folder with the folder button on the window's toolbar, and start typing.
@@ -137,7 +172,9 @@ about the agent's behaviour changes when you move between editors.
 
 - **Visual Studio 2022 (17.x) or Visual Studio 2026 (18.x)**, 64-bit — Community,
   Professional or Enterprise.
-- **Claude Code CLI** on your `PATH`, or its full path set in the options.
+- **The CLI of each agent you use** — Claude Code, Codex, Antigravity or GitHub Copilot — on
+  your `PATH`, or its full path set in the options.
+- **Node.js**, only for Codex, Antigravity and Copilot conversations.
 - **ffmpeg**, only if you want voice dictation.
 
 Nothing is spawned until you open a conversation. Installing the extension costs a package
@@ -145,8 +182,8 @@ load and nothing else.
 
 ## Privacy
 
-The extension talks to the Claude Code CLI on your machine, and through it to Anthropic's
-endpoints. It has **no telemetry of its own** and phones home to nobody. The optional OTEL
+The extension talks to the agent CLIs on your machine, and through each of them to that
+vendor's endpoints. It has **no telemetry of its own** and phones home to nobody. The optional OTEL
 receiver listens on localhost and aggregates only what the CLI reports.
 
 ## Also for VS Code

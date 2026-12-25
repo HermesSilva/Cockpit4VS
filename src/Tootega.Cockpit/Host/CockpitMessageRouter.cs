@@ -190,11 +190,11 @@ namespace Tootega.Cockpit.Host
                     // The webview already confirmed. Detach first, or the live session rewrites
                     // the transcript and the deleted context comes back.
                     var id = message.GetString("sessionId");
-                    var codex = _host.Library.EngineOf(cwd, id) == EngineIds.Codex;
+                    var owner = _host.Agent(_host.Library.EngineOf(cwd, id));
                     _host.DetachLiveSessions(id);
                     _host.Library.Delete(cwd, id);
                     _host.SendSessions(tabId);
-                    if (codex) await _host.Codex.DeleteAsync(cwd, new[] { id });
+                    if (owner != null) await owner.DeleteAsync(cwd, new[] { id });
                     return;
                 }
 
@@ -202,11 +202,12 @@ namespace Tootega.Cockpit.Host
                 {
                     // Only this tab's folder: the other tabs' conversations are not the user's
                     // to lose from here.
-                    var codexIds = _host.Library.CodexIds(cwd);
+                    var theirs = EngineIds.Bridged.ToDictionary(e => e, e => _host.Library.BridgedIds(e, cwd));
                     _host.DetachLiveSessions(all: true, cwd: cwd);
                     _host.Library.DeleteAll(cwd);
                     _host.SendSessions(tabId);
-                    await _host.Codex.DeleteAsync(cwd, codexIds);
+                    foreach (var mine in theirs.Where(t => t.Value.Count > 0))
+                        await _host.Agent(mine.Key).DeleteAsync(cwd, mine.Value);
                     return;
                 }
 
@@ -248,11 +249,11 @@ namespace Tootega.Cockpit.Host
                     return;
 
                 case WebviewMessageKinds.InstallCli:
-                    if (!_host.InstallCodex()) _host.Editor.OpenExternal("https://code.claude.com/docs/en/quickstart");
+                    if (!_host.InstallAgent()) _host.Editor.OpenExternal("https://code.claude.com/docs/en/quickstart");
                     return;
 
                 case WebviewMessageKinds.UpdateCli:
-                    if (!_host.InstallCodex()) _host.Editor.RunVisible("claude update", "Claude CLI update");
+                    if (!_host.InstallAgent(update: true)) _host.Editor.RunVisible("claude update", "Claude CLI update");
                     return;
 
                 case WebviewMessageKinds.LoginCli:
@@ -264,7 +265,7 @@ namespace Tootega.Cockpit.Host
                     return;
 
                 case WebviewMessageKinds.FetchUsage:
-                    if (session.Engine() == EngineIds.Codex) await _host.Codex.SendUsageAsync(tabId, cwd);
+                    if (EngineIds.IsBridged(session.Engine())) await _host.Agent(session.Engine()).SendUsageAsync(tabId, cwd);
                     else await _host.Usage.SendAsync(tabId);
                     return;
 
@@ -275,10 +276,10 @@ namespace Tootega.Cockpit.Host
                     return;
 
                 case WebviewMessageKinds.RemoteControl:
-                    if (session.Engine() == EngineIds.Codex)
+                    if (EngineIds.IsBridged(session.Engine()))
                     {
                         _host.Post(HostMessages.RemoteState(false, "failed",
-                            "Remote Control is a Claude Code feature; Codex conversations do not have it."), tabId);
+                            "Remote Control is a Claude Code feature; " + Engines.NameFor(session.Engine()) + " conversations do not have it."), tabId);
                         return;
                     }
 
@@ -408,7 +409,7 @@ namespace Tootega.Cockpit.Host
                 }
 
                 case WebviewMessageKinds.McpRefresh:
-                    if (session.Engine() == EngineIds.Codex) await _host.Codex.SendMcpAsync(tabId, cwd);
+                    if (EngineIds.IsBridged(session.Engine())) await _host.Agent(session.Engine()).SendMcpAsync(tabId, cwd);
                     else await _host.Extensions.SendMcpAsync(tabId, session);
                     return;
 

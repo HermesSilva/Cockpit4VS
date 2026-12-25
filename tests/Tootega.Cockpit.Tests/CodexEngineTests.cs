@@ -80,7 +80,9 @@ namespace Tootega.Cockpit.Tests
                 ClaudePath = e => e,
                 Settings = () => new SessionDefaults
                 {
-                    Model = "opus", Effort = "max", Permission = "default", CodexModel = "gpt-5.5", CodexEffort = "low",
+                    Model = "opus", Effort = "max", Permission = "default",
+                    BridgedModel = e => e == EngineIds.Codex ? "gpt-5.5" : e == EngineIds.Antigravity ? "gemini-4-neon" : null,
+                    BridgedEffort = e => e == EngineIds.Codex ? "low" : null,
                 },
             }, new StatsStore(Path.Combine(_root, "stats")), new SkillBodyIndex(Path.Combine(_root, "claude")));
         }
@@ -127,7 +129,8 @@ namespace Tootega.Cockpit.Tests
         // --- Conversations on disk ---
 
         private SessionLibrary Library() => new SessionLibrary(
-            new SessionStore(Path.Combine(_root, "claude")), new SessionStore(Path.Combine(_root, "codex")),
+            new SessionStore(Path.Combine(_root, "claude")),
+            EngineIds.Bridged.ToDictionary(e => e, e => new SessionStore(Path.Combine(_root, e))),
             new StateStore(Path.Combine(_root, "state.json")));
 
         private string Write(string agent, string id, DateTime at, params string[] lines)
@@ -160,6 +163,95 @@ namespace Tootega.Cockpit.Tests
 
             Assert.True(library.Delete(Cwd, "c1"));
             Assert.Equal("k1", library.List(Cwd).Single().Id);
+        }
+
+        // --- The agents that speak ACP (Antigravity, Copilot) ---
+
+        [Fact]
+        public void TheAcpBridgeIsToldWhichAgentAndWhichCli()
+        {
+            var args = CliArguments.For(new CliOptions
+            {
+                Engine = EngineIds.Antigravity,
+                ExecutablePath = @"C:\bin\agy.exe",
+                BridgePath = "acp-bridge.js",
+                Cwd = Cwd,
+                Model = "gemini-4-neon",
+                PermissionMode = "acceptEdits",
+                TranscriptDir = "T",
+            }, "prompt.txt");
+
+            Assert.Equal("acp-bridge.js", args[0]);
+            Assert.Equal("antigravity", After(args, "--agent"));
+            Assert.Equal(@"C:\bin\agy.exe", After(args, "--cli"));
+            Assert.DoesNotContain("--codex", args);
+            Assert.Equal("gemini-4-neon", After(args, "--model"));
+            Assert.Equal("acceptEdits", After(args, "--mode"));
+            Assert.Equal("prompt.txt", After(args, "--instructions-file"));
+            Assert.Empty(CliArguments.Environment(new CliOptions { Engine = EngineIds.Copilot, PermissionMode = "auto" }));
+        }
+
+        [Fact]
+        public void EachBridgedAgentHasItsOwnBridgeAndFolder()
+        {
+            Assert.EndsWith("codex-bridge.js", AgentBridge.ScriptPath(EngineIds.Codex));
+            Assert.EndsWith("acp-bridge.js", AgentBridge.ScriptPath(EngineIds.Antigravity));
+            Assert.EndsWith("acp-bridge.js", AgentBridge.ScriptPath(EngineIds.Copilot));
+            Assert.EndsWith("copilot-sessions", AgentBridge.TranscriptsRoot(EngineIds.Copilot));
+            Assert.True(EngineIds.IsBridged(EngineIds.Antigravity));
+            Assert.False(EngineIds.IsBridged(EngineIds.Claude));
+            Assert.False(EngineIds.IsBridged(EngineIds.Tootega));
+            Assert.Equal("GitHub Copilot CLI", Engines.LabelFor(EngineIds.Copilot));
+            Assert.Equal("Antigravity", Engines.NameFor(EngineIds.Antigravity));
+        }
+
+        [Fact]
+        public void AnAgentWithNoDefaultConfiguredRunsOnItsOwn()
+        {
+            var session = NewSession();
+            session.SetEngine(EngineIds.Antigravity);
+            Assert.Equal("gemini-4-neon", session.Model());
+            Assert.Equal("default", session.Effort());
+
+            session.SetEngine(EngineIds.Copilot);
+            Assert.Equal("default", session.Model());
+        }
+
+        [Fact]
+        public void GeminiAndCopilotTokensAreNotPricedWithClaudesTable()
+        {
+            // The last one is a model Claude's table knows: served by another vendor's plan, it
+            // is not billed by Anthropic and must not be priced as if it were.
+            foreach (var model in new[] { "gemini-4-neon", "copilot", "claude-opus-5-5" })
+            {
+                var session = NewSession();
+                session.SetEngine(EngineIds.Antigravity);
+                session.HandleEvent(Event("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"" + model + "\"}"));
+                session.HandleEvent(Event("{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"model\":\"" + model + "\"," +
+                                          "\"content\":[],\"usage\":{\"input_tokens\":100000,\"output_tokens\":5000}}}"));
+                Assert.Equal(0, session.Snapshot().SessionCostUsd);
+            }
+        }
+
+        [Fact]
+        public void EveryAgentsConversationsShareOneList()
+        {
+            var now = DateTime.UtcNow;
+            Write("claude", "k1", now.AddMinutes(-9), User("u", null, "claude"));
+            Write("codex", "c1", now.AddMinutes(-6), User("u", "t1", "codex"));
+            Write("antigravity", "a1", now.AddMinutes(-3), User("u", "t1", "agy"));
+            Write("copilot", "p1", now, User("u", "t1", "copilot"));
+
+            var library = Library();
+            Assert.Equal(new[] { "p1", "a1", "c1", "k1" }, library.List(Cwd).Select(s => s.Id));
+            Assert.Equal(new[] { "copilot", "antigravity", "codex", null }, library.List(Cwd).Select(s => s.Engine));
+            Assert.Equal("p1", library.LatestSessionId(Cwd));
+            Assert.Equal(EngineIds.Antigravity, library.EngineOf(Cwd, "a1"));
+            Assert.Equal(new[] { "a1" }, library.BridgedIds(EngineIds.Antigravity, Cwd));
+            Assert.EndsWith(SessionStore.EncodeCwd(Cwd), library.BridgeDirectory(EngineIds.Copilot, Cwd));
+
+            Assert.Equal(4, library.DeleteAll(Cwd));
+            Assert.Empty(library.List(Cwd));
         }
 
         [Fact]

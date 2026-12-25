@@ -25,34 +25,49 @@ namespace Tootega.Cockpit.Host
         private const string TitlesKey = "sessionTitles";
 
         private readonly SessionStore _store;
-        /// <summary>The Codex conversations: same transcript shape, in the bridge's own folder.</summary>
-        private readonly SessionStore _codex;
+        /// <summary>
+        /// The bridged agents' conversations, by engine: same transcript shape, each in its
+        /// bridge's own folder.
+        /// </summary>
+        private readonly IReadOnlyDictionary<string, SessionStore> _bridged;
         private readonly StateStore _state;
 
-        public SessionLibrary(SessionStore store, SessionStore codex, StateStore state)
+        public SessionLibrary(SessionStore store, IReadOnlyDictionary<string, SessionStore> bridged, StateStore state)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
-            _codex = codex ?? throw new ArgumentNullException(nameof(codex));
+            _bridged = bridged ?? throw new ArgumentNullException(nameof(bridged));
             _state = state ?? throw new ArgumentNullException(nameof(state));
         }
 
+        /// <summary>A store per bridged agent, each rooted at that agent's transcripts.</summary>
+        public static Dictionary<string, SessionStore> BridgedStores() =>
+            EngineIds.Bridged.ToDictionary(e => e, e => new SessionStore(AgentBridge.TranscriptsRoot(e)), StringComparer.Ordinal);
+
         /// <summary>The agent that owns a saved conversation. No agent can resume another's.</summary>
         public string EngineOf(string cwd, string sessionId) =>
-            _codex.Exists(cwd, sessionId) ? EngineIds.Codex : EngineIds.Claude;
+            _bridged.FirstOrDefault(b => b.Value.Exists(cwd, sessionId)).Key ?? EngineIds.Claude;
 
-        /// <summary>Where the bridge writes the Codex conversations of a folder.</summary>
-        public string CodexDirectory(string cwd) => _codex.ProjectDirectory(cwd);
+        /// <summary>Where a bridge writes its agent's conversations of a folder.</summary>
+        public string BridgeDirectory(string engine, string cwd) =>
+            _bridged.TryGetValue(engine ?? string.Empty, out var store) ? store.ProjectDirectory(cwd) : null;
 
         /// <summary>
-        /// The folder's conversations, both agents' in one list, each marked with its own, with
+        /// The folder's conversations, every agent's in one list, each marked with its own, with
         /// any user rename applied.
         /// </summary>
         public IReadOnlyList<SessionInfo> List(string cwd)
         {
-            var codex = _codex.ListSessions(cwd);
-            foreach (var session in codex) session.Engine = EngineIds.Codex;
+            var others = new List<SessionInfo>();
+            foreach (var bridged in _bridged)
+            {
+                foreach (var session in bridged.Value.ListSessions(cwd))
+                {
+                    session.Engine = bridged.Key;
+                    others.Add(session);
+                }
+            }
 
-            var sessions = _store.ListSessions(cwd).Concat(codex)
+            var sessions = _store.ListSessions(cwd).Concat(others)
                 .OrderByDescending(s => s.UpdatedAt, StringComparer.Ordinal)
                 .ToList();
             var titles = Titles();
@@ -66,16 +81,21 @@ namespace Tootega.Cockpit.Host
             return sessions;
         }
 
-        /// <summary>The most recent conversation of either agent.</summary>
+        /// <summary>The most recent conversation of any agent.</summary>
         public string LatestSessionId(string cwd)
         {
-            var claude = _store.LatestSession(cwd);
-            var codex = _codex.LatestSession(cwd);
-            return codex.Id != null && codex.At > claude.At ? codex.Id : claude.Id;
+            var latest = _store.LatestSession(cwd);
+            foreach (var store in _bridged.Values)
+            {
+                var mine = store.LatestSession(cwd);
+                if (mine.Id != null && (latest.Id == null || mine.At > latest.At)) latest = mine;
+            }
+
+            return latest.Id;
         }
 
         private SessionStore StoreOf(string cwd, string sessionId) =>
-            _codex.Exists(cwd, sessionId) ? _codex : _store;
+            _bridged.Values.FirstOrDefault(s => s.Exists(cwd, sessionId)) ?? _store;
 
         public IReadOnlyList<HistoryItem> Transcript(string cwd, string sessionId)
         {
@@ -110,9 +130,11 @@ namespace Tootega.Cockpit.Host
             _state.Set(TitlesKey, titles);
         }
 
-        /// <summary>Every Codex conversation of a folder, not just the ones the list shows.</summary>
-        public List<string> CodexIds(string cwd) =>
-            _codex.ListSessions(cwd, int.MaxValue).Select(s => s.Id).ToList();
+        /// <summary>Every conversation a bridged agent has in a folder, not just the ones the list shows.</summary>
+        public List<string> BridgedIds(string engine, string cwd) =>
+            _bridged.TryGetValue(engine ?? string.Empty, out var store)
+                ? store.ListSessions(cwd, int.MaxValue).Select(s => s.Id).ToList()
+                : new List<string>();
 
         public bool Delete(string cwd, string sessionId)
         {
@@ -134,7 +156,7 @@ namespace Tootega.Cockpit.Host
         {
             var ids = List(cwd).Select(s => s.Id).ToList();
 
-            var removed = _store.DeleteAllSessions(cwd) + _codex.DeleteAllSessions(cwd);
+            var removed = _store.DeleteAllSessions(cwd) + _bridged.Values.Sum(s => s.DeleteAllSessions(cwd));
 
             var titles = Titles();
             var changed = false;

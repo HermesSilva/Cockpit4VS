@@ -202,9 +202,9 @@ namespace Tootega.Cockpit.Session
 
         public string Engine() => EngineOverride ?? _hooks.Engine?.Invoke() ?? EngineIds.Claude;
         public string Model() =>
-            ModelOverride ?? (Engine() == EngineIds.Codex ? Defaults().CodexModel ?? "default" : Defaults().Model);
+            ModelOverride ?? (EngineIds.IsBridged(Engine()) ? Defaults().BridgedModel?.Invoke(Engine()) ?? "default" : Defaults().Model);
         public string Effort() =>
-            EffortOverride ?? (Engine() == EngineIds.Codex ? Defaults().CodexEffort ?? "default" : Defaults().Effort);
+            EffortOverride ?? (EngineIds.IsBridged(Engine()) ? Defaults().BridgedEffort?.Invoke(Engine()) ?? "default" : Defaults().Effort);
         public string Permission() => PermissionOverride ?? Defaults().Permission;
         /// <summary>Subagents and workflows: an option only, off by default.</summary>
         public bool AllowAgents() => Defaults().AllowAgents;
@@ -227,6 +227,7 @@ namespace Tootega.Cockpit.Session
             var changed = Engine() != engine;
             if (changed) ClearConversation();
             EngineOverride = engine;
+            Stats.Unpriced = EngineIds.IsBridged(engine);
             if (!changed) return;
 
             ModelOverride = null;
@@ -253,6 +254,7 @@ namespace Tootega.Cockpit.Session
             var engine = Engine();
             var model = Model();
             var effort = Effort();
+            Stats.Unpriced = EngineIds.IsBridged(engine);
 
             Cli = new CliProcessManager(new CliOptions
             {
@@ -260,8 +262,8 @@ namespace Tootega.Cockpit.Session
                 Cwd = _hooks.Cwd?.Invoke(),
                 Engine = engine,
                 Server = engine == EngineIds.Tootega ? _hooks.EngineServer?.Invoke() : null,
-                BridgePath = engine == EngineIds.Codex ? CodexBridge.ScriptPath : null,
-                TranscriptDir = engine == EngineIds.Codex ? _hooks.CodexTranscriptDir?.Invoke() : null,
+                BridgePath = EngineIds.IsBridged(engine) ? AgentBridge.ScriptPath(engine) : null,
+                TranscriptDir = EngineIds.IsBridged(engine) ? _hooks.BridgeTranscriptDir?.Invoke(engine) : null,
                 Model = !string.IsNullOrEmpty(model) && model != "default" ? model : null,
                 Effort = !string.IsNullOrEmpty(effort) && effort != "default" ? effort : null,
                 PermissionMode = Permission(),
@@ -294,9 +296,9 @@ namespace Tootega.Cockpit.Session
         private void OnStderr(string text)
         {
             Log.Info("[cli stderr] " + (text ?? string.Empty).Trim());
-            // Codex logs auth noise on stderr even when it goes on to answer; when it matters, the
+            // A bridged agent logs auth noise on stderr even when it goes on to answer; when it matters, the
             // turn itself fails with the way out in its text.
-            if (Engine() != EngineIds.Codex && SessionHeuristics.IsAuthError(text)) _hooks.OnAuthRequired?.Invoke();
+            if (!EngineIds.IsBridged(Engine()) && SessionHeuristics.IsAuthError(text)) _hooks.OnAuthRequired?.Invoke();
         }
 
         private void OnExit(int? code)
@@ -805,7 +807,7 @@ namespace Tootega.Cockpit.Session
                     return;
 
                 case "context_window":
-                    // The Codex bridge learns the window with the first usage, after the init.
+                    // A bridge learns the window with the first usage, around the init.
                     if (value.ContextWindow.GetValueOrDefault() > 0) Stats.SetContextLimit(value.ContextWindow.Value);
                     return;
 
@@ -988,7 +990,7 @@ namespace Tootega.Cockpit.Session
 
             var errorText = (value.Result ?? ReadExtraString(value, "error") ?? string.Empty).Trim();
 
-            if (value.IsError == true && Engine() != EngineIds.Codex && SessionHeuristics.IsAuthError(errorText))
+            if (value.IsError == true && !EngineIds.IsBridged(Engine()) && SessionHeuristics.IsAuthError(errorText))
             {
                 _hooks.OnAuthRequired?.Invoke();
             }

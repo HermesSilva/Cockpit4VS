@@ -1,3 +1,4 @@
+import { agentInfo } from './util/engines';
 import {
   useCallback,
   useEffect,
@@ -373,9 +374,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
     send({
       kind: 'openLink',
       href:
-        tab?.engine === 'codex'
-          ? 'https://chatgpt.com/codex/settings/usage'
-          : 'https://claude.ai/settings/usage',
+        agentInfo(tab?.engine)?.usageUrl ?? 'https://claude.ai/settings/usage',
     });
   const onMcp = () => {
     setMcp(null); // hot state: re-checks the servers' health on every open
@@ -512,9 +511,9 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
   const cli = cliOf(state, tab?.engine);
   const cliMissing = !cli.available;
   const loggedIn = loggedInTo(state, tab?.engine);
-  // Codex says up front whether it is signed in; Claude's banner waits for a turn to fail, since
+  // The other agents say up front whether they are signed in; Claude's banner waits for a turn to fail, since
   // its status misses logins that work (API key, cloud providers).
-  const needsLogin = tab?.authRequired || (tab?.engine === 'codex' && !loggedIn);
+  const needsLogin = tab?.authRequired || (!!agentInfo(tab?.engine) && !loggedIn);
   // Loading: the host hasn't reported the CLI status yet, OR the tab hasn't
   // received the history yet (reopening a context). Avoids the flash of the banner and the empty
   // timeline — it shows the Cockpit loader. The banner only after the CLI status.
@@ -644,6 +643,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
             t={t}
             locale={state.locale}
             usage={usage}
+            engine={tab?.engine}
             onClose={() => setShowUsage(false)}
             onManage={onManageUsage}
             onEnableTracking={onEnableTracking}
@@ -870,7 +870,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
         onVoiceDict={onVoiceDict}
         onCredentials={onCredentials}
         onRemoteControl={onRemoteControl}
-        canRemoteControl={tab?.engine !== 'codex' && !!(tab?.sessionId ?? tab?.session?.sessionId)}
+        canRemoteControl={!agentInfo(tab?.engine) && !!(tab?.sessionId ?? tab?.session?.sessionId)}
         remoteActive={tab?.remote === true}
         remotePhase={tab?.remotePhase}
       />

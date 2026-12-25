@@ -201,20 +201,19 @@ namespace Tootega.Cockpit.Cli
         }
 
         /// <summary>
-        /// Arguments for the Codex bridge (`node codex-bridge.js …`).
+        /// Arguments for a bridge (`node codex-bridge.js …`, `node acp-bridge.js …`).
         ///
-        /// The bridge takes the settings in the Cockpit's own terms (the permission mode as the
+        /// A bridge takes the settings in the Cockpit's own terms (the permission mode as the
         /// dropdown names it) and maps them itself, so both hosts behave the same. Codex has no
-        /// listing levels for a skill, only on and off: the ones between are not sent.
+        /// listing levels for a skill, only on and off: the ones between are not sent. The ACP
+        /// bridge ignores what its agents have no switch for (subagents, skills).
         /// </summary>
-        public static List<string> ForCodex(CliOptions options, string promptFile)
+        public static List<string> ForBridge(CliOptions options, string promptFile)
         {
-            var args = new List<string>
-            {
-                options.BridgePath,
-                "--codex", options.ExecutablePath,
-                "--cwd", options.Cwd,
-            };
+            var args = new List<string> { options.BridgePath };
+            args.AddRange(AgentBridge.Target(options.Engine, options.ExecutablePath));
+            args.Add("--cwd");
+            args.Add(options.Cwd);
 
             void Add(string flag, string value)
             {
@@ -243,8 +242,8 @@ namespace Tootega.Cockpit.Cli
         /// </summary>
         public static Dictionary<string, string> Environment(CliOptions options)
         {
-            // None of the Claude variables below mean anything to Codex.
-            if (options.Engine == EngineIds.Codex) return new Dictionary<string, string>(StringComparer.Ordinal);
+            // None of the Claude variables below mean anything to the other agents.
+            if (EngineIds.IsBridged(options.Engine)) return new Dictionary<string, string>(StringComparer.Ordinal);
 
             var env = new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -271,7 +270,7 @@ namespace Tootega.Cockpit.Cli
 
         public static List<string> For(CliOptions options, string promptFile = null, string settingsFile = null)
         {
-            if (options.Engine == EngineIds.Codex) return ForCodex(options, promptFile);
+            if (EngineIds.IsBridged(options.Engine)) return ForBridge(options, promptFile);
             return options.Engine == EngineIds.Tootega
                 ? ForTootega(options)
                 : ForClaude(options, promptFile, settingsFile);

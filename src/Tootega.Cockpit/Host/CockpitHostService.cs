@@ -57,7 +57,7 @@ namespace Tootega.Cockpit.Host
         private readonly DiffLauncher _diff;
         private readonly UsageMonitor _usage;
         private readonly RemoteControlBroker _remote;
-        private readonly CodexBroker _codex;
+        private readonly Dictionary<string, AgentBroker> _agents;
 
         private CacheKeeper _cacheKeeper;
         private bool _disposed;
@@ -78,7 +78,7 @@ namespace Tootega.Cockpit.Host
             _editor = new EditorBridge(package);
             _models = new ModelCatalog(_state);
             _cliStatus = new CliStatusReporter(_engines);
-            _library = new SessionLibrary(new SessionStore(), new SessionStore(CodexBridge.TranscriptsRoot), _state);
+            _library = new SessionLibrary(new SessionStore(), SessionLibrary.BridgedStores(), _state);
 
             _tabs = new TabRegistry(CreateSession, () => _editor.WorkspaceCwd());
             _tabs.Changed += (s, e) =>
@@ -113,7 +113,8 @@ namespace Tootega.Cockpit.Host
             _remote = new RemoteControlBroker(_editor, () => _engines.PathFor(EngineIds.Claude),
                                               tabId => ReplayTab(tabId, force: true), Post);
 
-            _codex = new CodexBroker(_state, () => _engines.PathFor(EngineIds.Codex), Post);
+            _agents = EngineIds.Bridged.ToDictionary(
+                e => e, e => new AgentBroker(e, _state, () => _engines.PathFor(e), Post), StringComparer.Ordinal);
 
             _router = new CockpitMessageRouter(this);
             _surfaces.MessageReceived += OnSurfaceMessage;
@@ -140,7 +141,9 @@ namespace Tootega.Cockpit.Host
         internal DiffLauncher Diff => _diff;
         internal UsageMonitor Usage => _usage;
         internal RemoteControlBroker Remote => _remote;
-        internal CodexBroker Codex => _codex;
+        /// <summary>The broker of a bridged agent; null for the engines that have none.</summary>
+        internal AgentBroker Agent(string engine) =>
+            engine != null && _agents.TryGetValue(engine, out var broker) ? broker : null;
 
         /// <summary>
         /// The vault, or null when this machine has no usable credential store.
@@ -260,10 +263,10 @@ namespace Tootega.Cockpit.Host
                     if (commands != null && commands.Count > 0)
                         Post(HostMessages.SlashCommands(commands), tabId);
 
-                    // Only a conversation that picked no model reveals Codex's own default.
+                    // Only a conversation that picked no model reveals the agent's own default.
                     var started = _tabs.SessionFor(tabId);
-                    if (started.Engine() == EngineIds.Codex && started.Model() == ModelCatalog.DefaultModelId)
-                        _codex.ObserveDefault(model);
+                    if (started.Model() == ModelCatalog.DefaultModelId)
+                        Agent(started.Engine())?.ObserveDefault(model);
 
                     SendConfig();
                     SendSessions(tabId);
@@ -311,7 +314,7 @@ namespace Tootega.Cockpit.Host
                 // Every tab is pinned below: this only answers a session without a pin.
                 Engine = () => _engines.Default,
                 EngineServer = () => _engines.TootegaServer,
-                CodexTranscriptDir = () => _library.CodexDirectory(_tabs.Cwd(tabId)),
+                BridgeTranscriptDir = engine => _library.BridgeDirectory(engine, _tabs.Cwd(tabId)),
 
                 Settings = () => new SessionDefaults
                 {
@@ -320,8 +323,8 @@ namespace Tootega.Cockpit.Host
                     Permission = Blank(_settings.PermissionMode) ?? ModelCatalog.DefaultModelId,
                     AllowAgents = _settings.AllowAgents,
                     EnableTodoTools = _settings.EnableTodoTools,
-                    CodexModel = Blank(_settings.CodexModel) ?? ModelCatalog.DefaultModelId,
-                    CodexEffort = Blank(_settings.CodexEffort) ?? ModelCatalog.DefaultModelId,
+                    BridgedModel = engine => Blank(_engines.ModelFor(engine)) ?? ModelCatalog.DefaultModelId,
+                    BridgedEffort = engine => Blank(_engines.EffortFor(engine)) ?? ModelCatalog.DefaultModelId,
                 },
 
                 // Empty follows the conversation, which is what the user is actually writing in.
@@ -441,7 +444,7 @@ namespace Tootega.Cockpit.Host
                 Verbosity = Blank(_settings.Verbosity) ?? "verbose",
             };
 
-            if (active.Engine() == EngineIds.Codex) _codex.Fill(config, active);
+            Agent(active.Engine())?.Fill(config, active);
             Post(HostMessages.Config(config));
         }
 
@@ -491,15 +494,18 @@ namespace Tootega.Cockpit.Host
 
             foreach (var engine in inUse) Post(await _cliStatus.BuildStatusAsync(engine));
 
-            if (active == EngineIds.Codex)
+            if (EngineIds.IsBridged(active))
             {
-                var loggedIn = await _codex.LoggedInAsync(cwd);
+                var loggedIn = await Agent(active).LoggedInAsync(cwd);
                 if (loggedIn.HasValue) Post(HostMessages.Auth(active, loggedIn.Value));
             }
             else if (active == EngineIds.Tootega) Post(HostMessages.Auth(active, true)); // no account to sign in to
             else Post(await _cliStatus.BuildAuthAsync());
 
-            if (!inUse.Contains(EngineIds.Codex) || !await _codex.RefreshModelsAsync(cwd)) return;
+            var refreshed = false;
+            foreach (var engine in inUse.Where(EngineIds.IsBridged))
+                refreshed |= await Agent(engine).RefreshModelsAsync(cwd);
+            if (!refreshed) return;
 
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             SendConfig();
@@ -589,8 +595,8 @@ namespace Tootega.Cockpit.Host
         internal (string Model, string Effort, string Verbosity) TimingScope(CockpitSession session)
         {
             var effort = session.Effort() ?? ModelCatalog.DefaultModelId;
-            if (session.Engine() == EngineIds.Codex && effort == ModelCatalog.DefaultModelId)
-                effort = _codex.DefaultEffort(session) ?? effort;
+            if (effort == ModelCatalog.DefaultModelId)
+                effort = Agent(session.Engine())?.DefaultEffort(session) ?? effort;
 
             return (session.Model() ?? ModelCatalog.DefaultModelId,
                     effort,
@@ -874,28 +880,36 @@ namespace Tootega.Cockpit.Host
             OnActiveEngineMaybeChanged();
         }
 
-        private bool OnCodex => _tabs.Active().Engine() == EngineIds.Codex;
+        /// <summary>The active conversation's agent, when it is a bridged one.</summary>
+        private BridgedSpec ActiveSpec => BridgedSpec.For(_tabs.Active().Engine());
 
         // Sign-in and update run in a visible console: they are interactive, and hiding them
         // would leave the user waiting on a prompt nobody showed. They act on the active
         // conversation's agent, which is the one the hub shows.
         public void LoginCli()
         {
-            if (OnCodex) _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Codex)) + " login", "Codex sign-in");
+            var spec = ActiveSpec;
+            if (spec != null) _editor.RunVisible(Quote(_engines.PathFor(_tabs.Active().Engine())) + " " + spec.Login, spec.Name + " sign-in");
             else _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Claude)) + " /login", "Claude sign-in");
         }
 
         public void LogoutCli()
         {
-            if (OnCodex) _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Codex)) + " logout", "Codex sign-out");
+            var spec = ActiveSpec;
+            // No sign-out subcommand (Copilot): the CLI does it from inside a session, with /logout.
+            if (spec != null) _editor.RunVisible((Quote(_engines.PathFor(_tabs.Active().Engine())) + " " + spec.Logout).TrimEnd(), spec.Name + " sign-out");
             else _editor.RunVisible(Quote(_engines.PathFor(EngineIds.Claude)) + " /logout", "Claude sign-out");
         }
 
-        /// <summary>npm is Codex's own channel, for installing and for updating.</summary>
-        internal bool InstallCodex()
+        /// <summary>
+        /// Installs or updates the active conversation's agent through its own channel (npm for
+        /// Codex and Copilot, Antigravity's installer). False when the agent is not a bridged one.
+        /// </summary>
+        internal bool InstallAgent(bool update = false)
         {
-            if (!OnCodex) return false;
-            _editor.RunVisible("npm install -g @openai/codex@latest", "Codex CLI install");
+            var spec = ActiveSpec;
+            if (spec == null) return false;
+            _editor.RunVisible(update ? spec.Update : spec.Install, spec.Label + (update ? " update" : " install"));
             return true;
         }
 

@@ -115,7 +115,7 @@ namespace Tootega.Cockpit.Cli
             string promptFile = null;
             string settingsFile = null;
 
-            if (_options.Engine == EngineIds.Codex)
+            if (EngineIds.IsBridged(_options.Engine))
             {
                 // Always by file: the bridge has no inline form of it.
                 promptFile = WriteTempFile("prompt", CliArguments.AppendedSystemPrompt(_options));
@@ -156,7 +156,7 @@ namespace Tootega.Cockpit.Cli
             // The exact command line, always — not behind the debug flag. "CLI exited (1)"
             // on its own says nothing: not which binary, which arguments, which directory,
             // nor what it printed before dying. Reproducing a failure by hand needs all four.
-            var executable = _options.Engine == EngineIds.Codex ? CodexBridge.Node : _options.ExecutablePath;
+            var executable = EngineIds.IsBridged(_options.Engine) ? AgentBridge.Node : _options.ExecutablePath;
             Log.Info("spawn [" + (_options.Engine ?? EngineIds.Claude) + "] " +
                      executable + " " + string.Join(" ", args));
             Log.Info("  cwd=" + _options.Cwd);

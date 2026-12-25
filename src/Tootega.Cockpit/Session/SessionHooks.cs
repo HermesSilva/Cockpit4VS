@@ -32,9 +32,12 @@ namespace Tootega.Cockpit.Session
         public bool AllowAgents { get; set; }
         public bool EnableTodoTools { get; set; }
 
-        /// <summary>Defaults of the Codex conversations: a Claude model means nothing there.</summary>
-        public string CodexModel { get; set; }
-        public string CodexEffort { get; set; }
+        /// <summary>
+        /// Defaults of the bridged agents' conversations, by engine: a Claude model or effort
+        /// means nothing there.
+        /// </summary>
+        public Func<string, string> BridgedModel { get; set; }
+        public Func<string, string> BridgedEffort { get; set; }
     }
 
     /// <summary>
@@ -72,8 +75,8 @@ namespace Tootega.Cockpit.Session
         public Func<string> Cwd { get; set; }
         public Func<string> Engine { get; set; }
         public Func<string> EngineServer { get; set; }
-        /// <summary>Codex conversations: where the bridge keeps this folder's transcripts.</summary>
-        public Func<string> CodexTranscriptDir { get; set; }
+        /// <summary>Bridged conversations: where an engine's bridge keeps this folder's transcripts.</summary>
+        public Func<string, string> BridgeTranscriptDir { get; set; }
         public Func<SessionDefaults> Settings { get; set; }
 
         /// <summary>Short language code for AskUserQuestion.</summary>

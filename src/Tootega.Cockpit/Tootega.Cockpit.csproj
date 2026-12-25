@@ -157,6 +157,7 @@
       <WebViewDir>$(MSBuildProjectDirectory)\..\..\webview</WebViewDir>
       <WebViewBundle>$(MSBuildProjectDirectory)\WebView\main.js</WebViewBundle>
       <CodexBridge>$(MSBuildProjectDirectory)\Codex\codex-bridge.js</CodexBridge>
+      <AcpBridge>$(MSBuildProjectDirectory)\Codex\acp-bridge.js</AcpBridge>
     </PropertyGroup>
 
     <Exec Command="node --version" ContinueOnError="true" StandardOutputImportance="low" StandardErrorImportance="low">
@@ -171,10 +172,10 @@
           Command="node esbuild.mjs $(WebViewEsbuildArgs)"
           WorkingDirectory="$(WebViewDir)" />
 
-    <Warning Condition="'$(NodeExitCode)' != '0' AND Exists('$(WebViewBundle)') AND Exists('$(CodexBridge)')"
+    <Warning Condition="'$(NodeExitCode)' != '0' AND Exists('$(WebViewBundle)') AND Exists('$(CodexBridge)') AND Exists('$(AcpBridge)')"
              Text="node was not found; reusing the existing webview bundle." />
 
-    <Error Condition="'$(NodeExitCode)' != '0' AND (!Exists('$(WebViewBundle)') OR !Exists('$(CodexBridge)'))"
+    <Error Condition="'$(NodeExitCode)' != '0' AND (!Exists('$(WebViewBundle)') OR !Exists('$(CodexBridge)') OR !Exists('$(AcpBridge)'))"
            Text="The webview bundle is missing and node is not available to build it. Install Node.js, or run 'npm run build' in the webview folder." />
 
     <!-- Added here, after the files exist. A static glob would have been evaluated before
@@ -190,6 +191,13 @@
         <IncludeInVSIX>true</IncludeInVSIX>
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <Link>Codex\codex-bridge.js</Link>
+      </Content>
+      <!-- The process an Antigravity or Copilot tab runs (see shared/acp/bridge.ts). It ships in
+           the same folder: that folder holds the bridges, whatever its name says. -->
+      <Content Include="$(MSBuildProjectDirectory)\Codex\acp-bridge.js">
+        <IncludeInVSIX>true</IncludeInVSIX>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <Link>Codex\acp-bridge.js</Link>
       </Content>
     </ItemGroup>
   </Target>

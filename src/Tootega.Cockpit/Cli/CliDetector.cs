@@ -101,7 +101,7 @@ namespace Tootega.Cockpit.Cli
             // always on the PATH on Windows. Probing it for another engine would only report
             // the wrong binary as found.
             if (engine == EngineIds.Claude) candidates.AddRange(NativeCandidates());
-            else if (engine == EngineIds.Codex) candidates.AddRange(CodexCandidates());
+            else if (EngineIds.IsBridged(engine)) candidates.AddRange(BridgedCandidates(engine));
 
             CliDetection last = new CliDetection { Path = configured, Ok = false };
             foreach (var candidate in candidates)
@@ -110,18 +110,18 @@ namespace Tootega.Cockpit.Cli
                 if (candidate != configured && !SafeExists(candidate)) continue;
 
                 var detection = await DetectAsync(candidate).ConfigureAwait(false);
-                if (detection.Ok && engine == EngineIds.Codex)
+                if (detection.Ok && EngineIds.IsBridged(engine))
                 {
                     // The bridge runs on node. Said here, the banner names what is missing;
                     // said later, it would be a turn that dies with no explanation.
-                    var node = await DetectAsync(CodexBridge.Node).ConfigureAwait(false);
+                    var node = await DetectAsync(AgentBridge.Node).ConfigureAwait(false);
                     if (!node.Ok)
                     {
                         return new CliDetection
                         {
                             Path = candidate,
                             Ok = false,
-                            Error = "Codex was found, but Node.js was not. Codex conversations need node on the PATH: " + node.Error,
+                            Error = Engines.NameFor(engine) + " was found, but Node.js was not. Its conversations need node on the PATH: " + node.Error,
                         };
                     }
                 }
@@ -164,11 +164,23 @@ namespace Tootega.Cockpit.Cli
             }
         }
 
-        /// <summary>Where npm puts a global codex when its folder is not on the IDE's PATH.</summary>
-        private static IEnumerable<string> CodexCandidates()
+        /// <summary>
+        /// Where a bridged agent's CLI lands when its folder is not on the IDE's PATH: npm's
+        /// global folder for Codex and Copilot, Antigravity's own installer folder (which it does
+        /// not add to the PATH of a running IDE).
+        /// </summary>
+        private static IEnumerable<string> BridgedCandidates(string engine)
         {
+            if (engine == EngineIds.Antigravity)
+            {
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrEmpty(local)) yield return System.IO.Path.Combine(local, "agy", "bin", "agy.exe");
+                yield break;
+            }
+
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (!string.IsNullOrEmpty(appData)) yield return System.IO.Path.Combine(appData, "npm", "codex.cmd");
+            if (!string.IsNullOrEmpty(appData))
+                yield return System.IO.Path.Combine(appData, "npm", (BridgedSpec.For(engine)?.Exe ?? "codex") + ".cmd");
         }
 
         private static bool SafeExists(string path)

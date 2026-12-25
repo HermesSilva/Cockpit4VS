@@ -31,6 +31,16 @@ namespace Tootega.Cockpit.Options
         public string CodexPath { get; set; } = "codex";
 
         [Category(CatAdvanced)]
+        [DisplayName("Antigravity CLI path")]
+        [Description("Path to the Antigravity CLI executable. Leave as 'agy' to use the PATH; its own installer folder is also checked. Antigravity conversations also need Node.js on the PATH.")]
+        public string AntigravityPath { get; set; } = "agy";
+
+        [Category(CatAdvanced)]
+        [DisplayName("GitHub Copilot CLI path")]
+        [Description("Path to the GitHub Copilot CLI executable. Leave as 'copilot' to use the PATH. Copilot conversations also need Node.js on the PATH.")]
+        public string CopilotPath { get; set; } = "copilot";
+
+        [Category(CatAdvanced)]
         [DisplayName("Enable Tootega engine")]
         [Description("Offer the local Tootega Code engine in the panel's Agent picker. Off, nothing spawns agent.exe.")]
         public bool TootegaEnabled { get; set; } = false;
@@ -74,13 +84,33 @@ namespace Tootega.Cockpit.Options
         public string CodexEffort { get; set; } = "default";
 
         [Category(CatSession)]
+        [DisplayName("Antigravity model")]
+        [Description("Default model of the Antigravity conversations (for example 'gemini-4-neon'). 'default' uses Antigravity's own.")]
+        public string AntigravityModel { get; set; } = "default";
+
+        [Category(CatSession)]
+        [DisplayName("Antigravity effort")]
+        [Description("Default thinking level of the Antigravity conversations: default, low, medium, high or xhigh. 'default' uses the model's own; not every model has every level.")]
+        public string AntigravityEffort { get; set; } = "default";
+
+        [Category(CatSession)]
+        [DisplayName("GitHub Copilot model")]
+        [Description("Default model of the GitHub Copilot conversations, as the id Copilot knows it. 'default' lets Copilot choose.")]
+        public string CopilotModel { get; set; } = "default";
+
+        [Category(CatSession)]
+        [DisplayName("GitHub Copilot effort")]
+        [Description("Default reasoning effort of the GitHub Copilot conversations: default, low, medium, high, xhigh or max. 'default' uses the model's own; not every model has every level.")]
+        public string CopilotEffort { get; set; } = "default";
+
+        [Category(CatSession)]
         [DisplayName("Permission mode")]
         [Description("Permission mode forwarded to the CLI: default, plan, acceptEdits, auto, dontAsk or bypassPermissions.")]
         public string PermissionMode { get; set; } = "bypassPermissions";
 
         [Category(CatSession)]
         [DisplayName("Allow agents")]
-        [Description("Allow the agent to launch subagents and workflows, in Claude and Codex conversations. Off saves tokens. A change applies to each conversation on its next message.")]
+        [Description("Allow the agent to launch subagents and workflows, in Claude and Codex conversations (Antigravity and Copilot have no such switch). Off saves tokens. A change applies to each conversation on its next message.")]
         public bool AllowAgents { get; set; } = false;
 
         // Off by default on purpose: the CLI dropped these tools for the newer models

@@ -63,7 +63,7 @@ namespace Tootega.Cockpit.Host
 
                 if (string.Equals(mode, "ai", StringComparison.Ordinal))
                 {
-                    var generated = await GenerateAsync(cwd, markdown, model, effort, engine == EngineIds.Codex);
+                    var generated = await GenerateAsync(cwd, markdown, model, effort, engine);
                     if (string.IsNullOrWhiteSpace(generated))
                     {
                         Log.Info("Could not generate the document with AI. The conversation was not exported.");
@@ -123,15 +123,26 @@ namespace Tootega.Cockpit.Host
         /// The prompt goes through stdin, never argv: a long conversation would blow the
         /// Windows command-line limit, and the failure would look like the CLI misbehaving.
         /// </summary>
+        /// <summary>What still fits on a Windows command line, with room for the rest of it.</summary>
+        private const int MaxArgumentPrompt = 30_000;
+
         private async Task<string> GenerateAsync(string cwd, string sourceMarkdown, string model, string effort,
-                                                 bool codex)
+                                                 string engine)
         {
             // On a Codex conversation it is `codex exec -`: same idea, and only the final answer on
-            // stdout.
+            // stdout. Copilot reads a piped prompt the same way. Antigravity only takes it as an
+            // argument, so a conversation too long for a command line is refused rather than cut.
+            var codex = engine == EngineIds.Codex;
+            var copilot = engine == EngineIds.Copilot;
+            var inArgument = engine == EngineIds.Antigravity;
             var args = codex
                 ? new System.Collections.Generic.List<string>
                     { "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only" }
-                : new System.Collections.Generic.List<string> { "-p", "--output-format", "json" };
+                : copilot
+                    ? new System.Collections.Generic.List<string> { "-s", "--no-ask-user" }
+                    : inArgument
+                        ? new System.Collections.Generic.List<string>()
+                        : new System.Collections.Generic.List<string> { "-p", "--output-format", "json" };
 
             if (!string.IsNullOrEmpty(model) && model != ModelCatalog.DefaultModelId)
             {
@@ -141,7 +152,7 @@ namespace Tootega.Cockpit.Host
 
             if (!string.IsNullOrEmpty(effort) && effort != ModelCatalog.DefaultModelId)
             {
-                args.Add(codex ? "-c" : "--effort");
+                args.Add(codex ? "-c" : copilot ? "--reasoning-effort" : "--effort");
                 args.Add(codex ? "model_reasoning_effort=" + effort : effort);
             }
 
@@ -149,9 +160,21 @@ namespace Tootega.Cockpit.Host
 
             var prompt = DocumentPrompt + "\n\n--- CONVERSATION RECORD ---\n\n" + sourceMarkdown;
 
+            if (inArgument)
+            {
+                if (prompt.Length > MaxArgumentPrompt)
+                {
+                    Log.Info("export: the conversation is too long for Antigravity to turn into a document in one go");
+                    return null;
+                }
+
+                args.Add("--print");
+                args.Add(prompt);
+            }
+
             try
             {
-                var info = ProcessLauncher.Build(_pathFor(codex ? EngineIds.Codex : EngineIds.Claude), args, cwd);
+                var info = ProcessLauncher.Build(_pathFor(EngineIds.IsBridged(engine) ? engine : EngineIds.Claude), args, cwd);
                 info.RedirectStandardInput = true;
 
                 using (var process = Process.Start(info))
@@ -169,7 +192,7 @@ namespace Tootega.Cockpit.Host
                         using (var stdin = new StreamWriter(
                             process.StandardInput.BaseStream, new UTF8Encoding(false)))
                         {
-                            await stdin.WriteAsync(prompt);
+                            if (!inArgument) await stdin.WriteAsync(prompt);
                         }
                     }
                     catch (IOException)

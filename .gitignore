@@ -26,6 +26,7 @@ src/Tootega.Cockpit/WebView/main.js
 src/Tootega.Cockpit/WebView/main.css
 src/Tootega.Cockpit/WebView/*.map
 src/Tootega.Cockpit/Codex/codex-bridge.js
+src/Tootega.Cockpit/Codex/acp-bridge.js
 
 # Scratch output from inspecting the command tables: the compiled .vsct and the
 # decompilation read back out of it. Both are throwaway copies of tracked source.
