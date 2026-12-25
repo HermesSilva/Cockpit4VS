@@ -49,8 +49,8 @@ namespace Tootega.Cockpit.Protocol
                 ("sessionId", sessionId), ("model", model), ("cwd", cwd), ("mode", mode),
                 ("tools", tools), ("mcpServers", mcpServers), ("slashCommands", slashCommands));
 
-        public static HostMessage Sessions(IReadOnlyList<SessionInfo> sessions, string cwd) =>
-            new HostMessage("sessions", ("sessions", sessions), ("cwd", cwd));
+        public static HostMessage Sessions(IReadOnlyList<SessionInfo> sessions, string cwd, string migration = null, string migrationCwd = null) =>
+            new HostMessage("sessions", ("sessions", sessions), ("cwd", cwd), ("migration", migration), ("migrationCwd", migrationCwd));
 
         public static HostMessage OpenSessions() =>
             new HostMessage("openSessions");

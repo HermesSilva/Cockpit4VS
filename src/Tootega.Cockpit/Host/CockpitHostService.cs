@@ -393,11 +393,22 @@ namespace Tootega.Cockpit.Host
         /// histories, and one list for both would offer conversations that cannot be resumed
         /// where they are shown.
         /// </summary>
-        internal void SendSessions(string tabId = null)
+        internal void SendSessions(string tabId = null, string migration = null)
         {
             var tab = tabId != null && _tabs.Has(tabId) ? tabId : _tabs.EnsureActiveTab();
             var cwd = _tabs.Cwd(tab);
-            Post(HostMessages.Sessions(_library.List(cwd), cwd), tab);
+            var root = MigrationRoot(cwd);
+            Post(HostMessages.Sessions(_library.List(cwd), cwd, migration ?? InstructionMigration.Inspect(root), root), tab);
+        }
+
+        // A new solution must not move an existing conversation to a different folder.
+        internal string MigrationRoot(string cwd)
+        {
+            var workspace = _editor.WorkspaceCwd();
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (workspace != profile && workspace != cwd && InstructionMigration.Inspect(workspace) != null)
+                return workspace;
+            return cwd == profile ? null : cwd;
         }
 
         internal void SendConfig()

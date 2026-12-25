@@ -156,6 +156,18 @@ namespace Tootega.Cockpit.Host
 
                 // --- Saved contexts ---
 
+                case WebviewMessageKinds.MigrateInstructions:
+                    var root = _host.MigrationRoot(cwd);
+                    if (origin == null && root != null && root == message.GetString("cwd"))
+                    {
+                        var result = await Task.Run(() => InstructionMigration.Apply(root));
+                        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                        if (_host.Tabs.ActiveTab == tabId)
+                            _host.SendSessions(tabId, _host.MigrationRoot(_host.Tabs.Cwd(tabId)) == root ? result : null);
+                    }
+                    else _host.SendSessions(tabId);
+                    return;
+
                 case WebviewMessageKinds.ListSessions:
                     _host.SendSessions(tabId);
                     return;

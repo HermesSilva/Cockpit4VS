@@ -138,6 +138,7 @@ namespace Tootega.Cockpit.Protocol
         public const string SetKeepCacheAlive = "setKeepCacheAlive";
 
         // Sessions
+        public const string MigrateInstructions = "migrateInstructions";
         public const string ListSessions = "listSessions";
         public const string ResumeSession = "resumeSession";
         public const string ReloadSession = "reloadSession";
