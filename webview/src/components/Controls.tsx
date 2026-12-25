@@ -1,3 +1,4 @@
+import { agentInfo } from '../util/engines';
 import { useState, useRef, useEffect } from 'react';
 import type { Translator } from '../strings';
 import type { SessionConfig, ModelMeta } from '../../../shared/protocol';
@@ -126,7 +127,7 @@ export function Controls({
         <div className="ctrl-custom">
           <input
             className="ctrl-input"
-            placeholder={config.engine === 'codex' ? 'gpt-…' : 'claude-…'}
+            placeholder={agentInfo(config.engine)?.modelHint ?? 'claude-…'}
             value={customText}
             autoFocus
             onChange={(e) => setCustomText(e.target.value)}

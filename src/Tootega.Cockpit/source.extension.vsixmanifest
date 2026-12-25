@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="Tootega.Cockpit.a0f4d7c2-6b1e-4f8a-9c3d-2e5b7a1f0d64" Version="1.0.81" Language="en-US" Publisher="Hermes Silva" />
+    <Identity Id="Tootega.Cockpit.a0f4d7c2-6b1e-4f8a-9c3d-2e5b7a1f0d64" Version="1.0.82" Language="en-US" Publisher="Hermes Silva" />
     <DisplayName>Tootega Cockpit for Claude Code</DisplayName>
-    <Description xml:space="preserve">Use Claude Code or Codex CLI inside Visual Studio with streaming chat, a tool timeline, permission approval and usage statistics. Each CLI manages its own agent loop. Unofficial and independent of Anthropic and OpenAI.</Description>
+    <Description xml:space="preserve">Four coding agents, one cockpit: Claude Code, OpenAI Codex, Google Antigravity and GitHub Copilot side by side inside Visual Studio, with streaming chat, a tool timeline, permission approval, plan mode and usage statistics. Each CLI manages its own agent loop. Unofficial and independent of Anthropic, OpenAI, Google and GitHub.</Description>
     <MoreInfo>https://github.com/HermesSilva/Cockpit4VS</MoreInfo>
     <License>LICENSE.txt</License>
     <ReleaseNotes>https://github.com/HermesSilva/Cockpit4VS/blob/main/CHANGELOG.md</ReleaseNotes>
     <Icon>Resources\CockpitExtension.png</Icon>
-    <Tags>claude, claude code, ai, agent, anthropic, chat, assistant, copilot, llm, cli</Tags>
+    <Tags>claude, claude code, codex, antigravity, gemini, github copilot, copilot, ai, agent, multi-agent, anthropic, openai, chat, assistant, llm, cli</Tags>
   </Metadata>
   <Installation>
     <InstallationTarget Id="Microsoft.VisualStudio.Professional" Version="[17.0,)">

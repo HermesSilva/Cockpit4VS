@@ -27,11 +27,13 @@ namespace Tootega.Cockpit.Host
         {
             var detection = await CliDetector.ResolveAsync(_engines.PathFor(engine), engine).ConfigureAwait(false);
 
-            // Each agent against its own package. The local engine is published nowhere.
-            var latest = detection.Ok && engine != EngineIds.Tootega
-                ? await CliVersion.GetLatestAsync(engine == EngineIds.Codex
-                    ? CliVersion.CodexPackage
-                    : CliVersion.ClaudePackage).ConfigureAwait(false)
+            // Each agent against its own package. The local engine is published nowhere, and
+            // neither is Antigravity, which updates itself.
+            var package = EngineIds.IsBridged(engine) ? BridgedSpec.For(engine).Package
+                : engine == EngineIds.Tootega ? null
+                : CliVersion.ClaudePackage;
+            var latest = detection.Ok && package != null
+                ? await CliVersion.GetLatestAsync(package).ConfigureAwait(false)
                 : null;
 
             if (!detection.Ok) Log.Info(Engines.LabelFor(engine) + ": not usable (" + detection.Error + ")");

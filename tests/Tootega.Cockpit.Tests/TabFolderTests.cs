@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Tootega.Cockpit.Cli;
 using Tootega.Cockpit.Host;
@@ -249,7 +250,7 @@ namespace Tootega.Cockpit.Tests
         private SessionLibrary NewLibrary()
         {
             _store = new SessionStore(Path.Combine(_root, "projects"));
-            return new SessionLibrary(_store, new SessionStore(Path.Combine(_root, "codex")), new StateStore(Path.Combine(_root, "state")));
+            return new SessionLibrary(_store, EngineIds.Bridged.ToDictionary(e => e, e => new SessionStore(Path.Combine(_root, e))), new StateStore(Path.Combine(_root, "state")));
         }
 
         private void WriteConversation(string cwd, string sessionId, string prompt)

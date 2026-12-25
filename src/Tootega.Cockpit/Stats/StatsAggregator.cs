@@ -106,6 +106,20 @@ namespace Tootega.Cockpit.Stats
         private long _currentRead;
 
         private double _sessionCostUsd;
+
+        private static readonly TokenPrice Free = new TokenPrice();
+
+        /// <summary>
+        /// Set on a conversation of another vendor's agent (Codex, Antigravity, Copilot). None
+        /// reports a price, and the table is Claude Code's: an id it happens to know —
+        /// Antigravity and Copilot serve Claude models too, on their own plans — would be priced
+        /// as if it were billed by Anthropic. On such a conversation nothing is priced, whatever
+        /// the model is called.
+        /// </summary>
+        public bool Unpriced { get; set; }
+
+        private TokenPrice Price(long promptTokens = 0, string speed = null) =>
+            Unpriced ? Free : CostModel.PriceFor(_model, promptTokens, speed);
         private double _lastTurnCostUsd;
         private double _lastTurnHitRate;
         private bool _costIsEstimate = true;
@@ -732,7 +746,7 @@ namespace Tootega.Cockpit.Stats
             _outputTokens += output;
             _currentInput = _currentCreate = _currentRead = _currentOutput = 0;
 
-            var price = CostModel.PriceFor(_model, _contextUsed, usage.Speed);
+            var price = Price(_contextUsed, usage.Speed);
             var turnCost = (input * price.Input
                             + create * price.CacheWrite
                             + read * price.CacheRead
@@ -978,9 +992,9 @@ namespace Tootega.Cockpit.Stats
             var promptTotal = read + create + input;
             var hitRate = promptTotal > 0 ? (double)read / promptTotal : 0;
 
-            var price = CostModel.PriceFor(_model);
+            var price = Price();
             // Savings = what those read tokens would have cost as ordinary input.
-            var savings = read > 0 ? read * (price.Input - price.CacheRead) / 1_000_000.0 : (double?)null;
+            var savings = read > 0 && price.Input > 0 ? read * (price.Input - price.CacheRead) / 1_000_000.0 : (double?)null;
 
             var toolAcceptance = _toolDecisions.Count > 0
                 ? _toolDecisions.Select(kv => new ToolDecision

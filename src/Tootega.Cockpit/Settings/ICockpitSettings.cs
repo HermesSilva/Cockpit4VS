@@ -13,6 +13,8 @@ namespace Tootega.Cockpit.Settings
         // CLIs
         string ClaudePath { get; }
         string CodexPath { get; }
+        string AntigravityPath { get; }
+        string CopilotPath { get; }
         bool TootegaEnabled { get; }
         string TootegaPath { get; }
         string TootegaServer { get; }
@@ -22,6 +24,10 @@ namespace Tootega.Cockpit.Settings
         string Effort { get; }
         string CodexModel { get; }
         string CodexEffort { get; }
+        string AntigravityModel { get; }
+        string AntigravityEffort { get; }
+        string CopilotModel { get; }
+        string CopilotEffort { get; }
         string PermissionMode { get; }
         bool AllowAgents { get; }
         bool EnableTodoTools { get; }

@@ -48,12 +48,16 @@ questions for someone typing Portuguese.
 
 ### Agents
 
-Conversations run on Claude Code or Codex, chosen per tab in the panel's Agent picker (never in
-the options). The rules are the base repo's; read "Several agents, one protocol" in its
-`AGENTS.md`. What is specific here: `shared/codex/` is built by `webview/esbuild.mjs` into
-`Codex/codex-bridge.js` and runs on the user's `node`, since Visual Studio has none to lend;
-`CliDetector` checks for it. `Host/CodexBroker.cs` feeds the panels. Keep `shared/codex/`
-byte-identical to the base.
+Conversations run on Claude Code, Codex, Antigravity or GitHub Copilot, chosen per tab in the
+panel's Agent picker (never in the options). The rules are the base repo's; read "Several
+agents, one protocol" in its `AGENTS.md`. What is specific here: `shared/codex/` and
+`shared/acp/` are built by `webview/esbuild.mjs` into `Codex/codex-bridge.js` and
+`Codex/acp-bridge.js` (that folder holds the bridges, whatever its name says) and run on the
+user's `node`, since Visual Studio has none to lend; `CliDetector` checks for it.
+`Cli/Engines.cs` (`EngineIds.IsBridged`, `BridgedSpec`) is the one table of what differs between
+the bridged agents, `Cli/AgentBridge.cs` asks a bridge its one-shot questions and one
+`Host/AgentBroker.cs` per agent feeds the panels. No branch names an agent. Keep `shared/codex/`,
+`shared/acp/` and `webview/src/util/engines.ts` byte-identical to the base.
 
 ## 3. The two bridges
 

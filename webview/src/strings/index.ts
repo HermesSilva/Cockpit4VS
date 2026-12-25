@@ -8,6 +8,7 @@
 //
 // The signature is kept as `Translator` so the components' props did not have to change.
 import { strings, type Strings } from './catalog';
+import { agentInfo, fillAgent } from '../util/engines';
 
 export type StringKey = keyof Strings;
 
@@ -29,13 +30,23 @@ export function t(key: StringKey, ...args: (string | number)[]): string {
 
 export type Translator = typeof t;
 
-/** Codex tabs: texts that name the agent come from their `<key>.codex` variant. */
-const codexT: Translator = (key, ...args) => {
-  const variant = `${key}.codex` as StringKey;
-  return t(variant in strings ? variant : key, ...args);
-};
+/**
+ * Tabs of another agent (Codex, Antigravity, Copilot): texts that name the agent come from
+ * their `<key>.agent` variant, with that agent's words filled in.
+ */
+const agentTranslators = new Map<string, Translator>();
 
 /** The lookup for a tab's agent. Stable per agent, so memoised components keep their props. */
 export function translatorFor(engine: string | undefined): Translator {
-  return engine === 'codex' ? codexT : t;
+  const agent = agentInfo(engine);
+  if (!engine || !agent) return t;
+  let mine = agentTranslators.get(engine);
+  if (!mine) {
+    mine = (key, ...args) => {
+      const variant = `${key}.agent` as StringKey;
+      return fillAgent(t(variant in strings ? variant : key, ...args), agent);
+    };
+    agentTranslators.set(engine, mine);
+  }
+  return mine;
 }

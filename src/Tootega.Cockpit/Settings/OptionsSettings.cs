@@ -18,6 +18,8 @@ namespace Tootega.Cockpit.Settings
 
         public string ClaudePath => _options.ClaudePath;
         public string CodexPath => _options.CodexPath;
+        public string AntigravityPath => _options.AntigravityPath;
+        public string CopilotPath => _options.CopilotPath;
         public bool TootegaEnabled => _options.TootegaEnabled;
         public string TootegaPath => _options.TootegaPath;
         public string TootegaServer => _options.TootegaServer;
@@ -26,6 +28,10 @@ namespace Tootega.Cockpit.Settings
         public string Effort => _options.Effort;
         public string CodexModel => _options.CodexModel;
         public string CodexEffort => _options.CodexEffort;
+        public string AntigravityModel => _options.AntigravityModel;
+        public string AntigravityEffort => _options.AntigravityEffort;
+        public string CopilotModel => _options.CopilotModel;
+        public string CopilotEffort => _options.CopilotEffort;
         public string PermissionMode => _options.PermissionMode;
         public bool AllowAgents => _options.AllowAgents;
         public bool EnableTodoTools => _options.EnableTodoTools;

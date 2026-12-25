@@ -519,7 +519,7 @@ namespace Tootega.Cockpit.Protocol
 
     internal sealed class SessionConfig
     {
-        /// <summary>claude | codex | tootega — which agent backs the active tab.</summary>
+        /// <summary>claude | codex | antigravity | copilot | tootega — which agent backs the active tab.</summary>
         public string Engine { get; set; }
         public List<string> Engines { get; set; }
         /// <summary>Selected value; 'default' means the CLI's own default.</summary>
@@ -580,7 +580,7 @@ namespace Tootega.Cockpit.Protocol
         public string Status { get; set; }
         /// <summary>The transcript id, matching <see cref="SessionInfo.Id"/>.</summary>
         public string SessionId { get; set; }
-        /// <summary>claude | codex | tootega.</summary>
+        /// <summary>claude | codex | antigravity | copilot | tootega.</summary>
         public string Engine { get; set; }
 
         /// <summary>

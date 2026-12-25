@@ -6,7 +6,7 @@ namespace Tootega.Cockpit.Cli
     /// src/cli/CliProcessManager.ts.</summary>
     internal sealed class CliOptions
     {
-        /// <summary>The engine's executable: claude, agent.exe, or the codex CLI the bridge drives.</summary>
+        /// <summary>The engine's executable: claude, agent.exe, or the CLI a bridge drives (codex, agy, copilot).</summary>
         public string ExecutablePath { get; set; }
         public string Cwd { get; set; }
 
@@ -16,10 +16,10 @@ namespace Tootega.Cockpit.Cli
         /// <summary>host:port of the Tootega engine server (Tootega engine only).</summary>
         public string Server { get; set; }
 
-        /// <summary>Codex only: the bundled codex-bridge.js, which is what actually runs (on node).</summary>
+        /// <summary>Bridged engines only: the bundled bridge script, which is what actually runs (on node).</summary>
         public string BridgePath { get; set; }
 
-        /// <summary>Codex only: where the bridge writes the conversation.</summary>
+        /// <summary>Bridged engines only: where the bridge writes the conversation.</summary>
         public string TranscriptDir { get; set; }
 
         public string Model { get; set; }

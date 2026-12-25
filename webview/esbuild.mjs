@@ -49,10 +49,21 @@ const bridge = {
   sourcemap: false,
 };
 
+// The ACP bridge: the same idea for the agents that speak the Agent Client Protocol (Antigravity
+// CLI, GitHub Copilot CLI). Same source as the base repo's (shared/acp/), in the same folder of
+// the VSIX as the Codex one.
+/** @type {import('esbuild').BuildOptions} */
+const acpBridge = {
+  ...bridge,
+  entryPoints: [path.resolve(here, '..', 'shared', 'acp', 'bridge.ts')],
+  outfile: path.resolve(outDir, '..', 'Codex', 'acp-bridge.js'),
+};
+
+const all = [options, bridge, acpBridge];
 if (watch) {
-  for (const o of [options, bridge]) await (await esbuild.context(o)).watch();
+  for (const o of all) await (await esbuild.context(o)).watch();
   console.log('[webview] watching…');
 } else {
-  await Promise.all([esbuild.build(options), esbuild.build(bridge)]);
+  await Promise.all(all.map((o) => esbuild.build(o)));
   console.log(`[webview] built into ${outDir}`);
 }

@@ -62,7 +62,7 @@
     <value>Tootega Cockpit for Claude Code</value>
   </data>
   <data name="112" xml:space="preserve">
-    <value>Use Claude Code or Codex CLI with streaming chat, a tool timeline, permission approval and usage statistics.</value>
+    <value>Four coding agents, one cockpit: Claude Code, Codex, Antigravity and GitHub Copilot with streaming chat, a tool timeline, permission approval and usage statistics.</value>
   </data>
   <data name="ChatWindowTitle" xml:space="preserve">
     <value>Cockpit</value>
